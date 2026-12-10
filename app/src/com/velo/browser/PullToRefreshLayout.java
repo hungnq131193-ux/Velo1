@@ -12,11 +12,11 @@ import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 
 /**
- * Pure Android SDK Chrome Material 3 Pull-to-Refresh container.
+ * Pure Android SDK Material 3 Pull-to-Refresh container.
  * Draws the floating refresh spinner directly in {@link #dispatchDraw(Canvas)} (zero extra child views,
  * zero layout passes during drag, and zero idle CPU/timers when not refreshing).
  */
-public final class ChromeSwipeRefreshLayout extends FrameLayout {
+public final class PullToRefreshLayout extends FrameLayout {
 
     private static final long MAX_REFRESH_SPIN_MS = 8_000L;
 
@@ -65,7 +65,7 @@ public final class ChromeSwipeRefreshLayout extends FrameLayout {
         }
     };
 
-    public ChromeSwipeRefreshLayout(Context context) {
+    public PullToRefreshLayout(Context context) {
         super(context);
         this.density = context.getResources().getDisplayMetrics().density;
         this.touchSlopPx = ViewConfiguration.get(context).getScaledTouchSlop();
@@ -116,9 +116,9 @@ public final class ChromeSwipeRefreshLayout extends FrameLayout {
 
     public void applyTheme(boolean incognito) {
         Context ctx = getContext();
-        discFillPaint.setColor(ChromeTheme.surfaceElevated(ctx, incognito));
-        discBorderPaint.setColor(ChromeTheme.divider(ctx, incognito));
-        int acc = ChromeTheme.accent(ctx, incognito);
+        discFillPaint.setColor(VeloTheme.surfaceElevated(ctx, incognito));
+        discBorderPaint.setColor(VeloTheme.divider(ctx, incognito));
+        int acc = VeloTheme.accent(ctx, incognito);
         arcPaint.setColor(acc);
         arrowPaint.setColor(acc);
         if (currentOffsetPx > 0f || refreshing) {

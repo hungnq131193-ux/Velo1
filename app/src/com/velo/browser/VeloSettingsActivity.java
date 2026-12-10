@@ -21,7 +21,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 /**
- * Fullscreen Chrome Material 3 Settings screen ("Cài đặt").
+ * Fullscreen Material 3 Settings screen ("Cài đặt").
  */
 public class VeloSettingsActivity extends Activity {
 
@@ -31,6 +31,7 @@ public class VeloSettingsActivity extends Activity {
     private LinearLayout appBarRef;
     private LinearLayout bodyRef;
     private boolean incognito;
+    private boolean skipNextResumeRebuild = false;
 
     public static void launch(Context ctx, boolean incognito, String activePageUrl) {
         if (ctx == null) {
@@ -54,10 +55,16 @@ public class VeloSettingsActivity extends Activity {
         incognito = getIntent() != null && getIntent().getBooleanExtra(EXTRA_INCognito, false);
         Window w = getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        int bg = ChromeTheme.bg(this, incognito);
+        int bg = VeloTheme.bg(this, incognito);
         w.setStatusBarColor(bg);
         w.setNavigationBarColor(bg);
+        VeloTheme.applySystemBars(w, bg, bg, VeloTheme.isDark(this, incognito));
 
+        skipNextResumeRebuild = true;
+        refreshContentView();
+    }
+
+    private void refreshContentView() {
         View content = buildContent();
         setContentView(content);
         WindowInsetsApplier.applyHeaderAndBodyInsets(content, appBarRef, bodyRef);
@@ -67,12 +74,17 @@ public class VeloSettingsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         VeloUpdateManager.resumePendingInstallIfPermitted(this);
+        if (skipNextResumeRebuild) {
+            skipNextResumeRebuild = false;
+            return;
+        }
+        refreshContentView();
     }
 
     private View buildContent() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(ChromeTheme.bg(this, incognito));
+        root.setBackgroundColor(VeloTheme.bg(this, incognito));
 
         LinearLayout appBar = new LinearLayout(this);
         appBarRef = appBar;
@@ -82,7 +94,7 @@ public class VeloSettingsActivity extends Activity {
         appBar.setMinimumHeight(dp(56));
 
         ImageView backBtn = new ImageView(this);
-        backBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.BACK, 22, ChromeTheme.textPrimary(this, incognito)));
+        backBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.BACK, 22, VeloTheme.textPrimary(this, incognito)));
         int bp = dp(10);
         backBtn.setPadding(bp, bp, bp, bp);
         backBtn.setContentDescription("Quay lại");
@@ -94,13 +106,13 @@ public class VeloSettingsActivity extends Activity {
         });
         appBar.addView(backBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
-        TextView title = ChromeTheme.text(this, "Cài đặt", 19f, ChromeTheme.textPrimary(this, incognito), true);
+        TextView title = VeloTheme.text(this, "Cài đặt", 19f, VeloTheme.textPrimary(this, incognito), true);
         title.setPadding(dp(8), 0, 0, 0);
         appBar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(appBar);
 
         View divider = new View(this);
-        divider.setBackgroundColor(ChromeTheme.divider(this, incognito));
+        divider.setBackgroundColor(VeloTheme.divider(this, incognito));
         root.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
         ScrollView scroll = new ScrollView(this);
@@ -111,12 +123,24 @@ public class VeloSettingsActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(16), dp(16), dp(16), dp(32));
 
+        if (!incognito) {
+            body.addView(makeActionCard(VeloIcons.USER,
+                    "Tài khoản Google & Đồng bộ hóa",
+                    VeloGoogleSyncManager.getSettingsSubtitle(this),
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            VeloGoogleSyncActivity.launch(VeloSettingsActivity.this);
+                        }
+                    }));
+        }
+
         body.addView(makeActionCard(VeloIcons.SEARCH,
                 "Công cụ tìm kiếm",
                 VeloConfig.SEARCH_LABELS[VeloConfig.getSearchEngineIndex(this)],
                 new View.OnClickListener() {
                     @Override
-                    public void onClick(View v) {
+                    public void onClick(final View cardView) {
                         new AlertDialog.Builder(VeloSettingsActivity.this)
                                 .setTitle("Công cụ tìm kiếm trên thanh địa chỉ")
                                 .setSingleChoiceItems(VeloConfig.SEARCH_LABELS, VeloConfig.getSearchEngineIndex(VeloSettingsActivity.this),
@@ -124,8 +148,11 @@ public class VeloSettingsActivity extends Activity {
                                             @Override
                                             public void onClick(DialogInterface dlg, int which) {
                                                 VeloConfig.setSearchEngineIndex(VeloSettingsActivity.this, which);
+                                                if (cardView.getTag() instanceof TextView) {
+                                                    ((TextView) cardView.getTag()).setText(
+                                                            VeloConfig.SEARCH_LABELS[VeloConfig.getSearchEngineIndex(VeloSettingsActivity.this)]);
+                                                }
                                                 dlg.dismiss();
-                                                recreate();
                                             }
                                         })
                                 .show();
@@ -148,6 +175,31 @@ public class VeloSettingsActivity extends Activity {
                                                 VeloConfig.setThemeMode(VeloSettingsActivity.this, which);
                                                 dlg.dismiss();
                                                 recreate();
+                                            }
+                                        })
+                                .show();
+                    }
+                }));
+
+        body.addView(makeActionCard(VeloIcons.MONITOR,
+                "Vị trí thanh công cụ",
+                VeloConfig.TOOLBAR_POSITION_LABELS[VeloConfig.getToolbarPositionIndex(this)],
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(final View cardView) {
+                        new AlertDialog.Builder(VeloSettingsActivity.this)
+                                .setTitle("Vị trí thanh địa chỉ & công cụ")
+                                .setSingleChoiceItems(VeloConfig.TOOLBAR_POSITION_LABELS,
+                                        VeloConfig.getToolbarPositionIndex(VeloSettingsActivity.this),
+                                        new DialogInterface.OnClickListener() {
+                                            @Override
+                                            public void onClick(DialogInterface dlg, int which) {
+                                                VeloConfig.setBottomToolbar(VeloSettingsActivity.this, which == 1);
+                                                if (cardView.getTag() instanceof TextView) {
+                                                    ((TextView) cardView.getTag()).setText(
+                                                            VeloConfig.TOOLBAR_POSITION_LABELS[VeloConfig.getToolbarPositionIndex(VeloSettingsActivity.this)]);
+                                                }
+                                                dlg.dismiss();
                                             }
                                         })
                                 .show();
@@ -184,8 +236,28 @@ public class VeloSettingsActivity extends Activity {
                     }
                 }));
 
+        body.addView(makeSwitchCard("Chặn cửa sổ bật lên (Popup / Popunder)",
+                "Ngăn trang web tự mở tab quảng cáo mới ngoài ý muốn.",
+                VeloConfig.isBlockPopupsEnabled(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloConfig.setBlockPopupsEnabled(VeloSettingsActivity.this, checked);
+                    }
+                }));
+
+        body.addView(makeSwitchCard("Chặn trang tự nhảy sang web/ứng dụng khác",
+                "Ngăn trang tự chuyển hướng sang quảng cáo hoặc tự mở app ngoài khi chưa cho phép.",
+                VeloConfig.isBlockAutoRedirectsEnabled(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloConfig.setBlockAutoRedirectsEnabled(VeloSettingsActivity.this, checked);
+                    }
+                }));
+
         body.addView(makeActionCard(VeloIcons.SHIELD, "Chặn quảng cáo & quyền riêng tư",
-                "Quản lý Shields, cookie và trình theo dõi", new View.OnClickListener() {
+                "Quản lý bộ lọc quảng cáo, cookie và trình theo dõi", new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         String url = getIntent() != null ? getIntent().getStringExtra(EXTRA_PAGE_URL) : null;
@@ -220,8 +292,8 @@ public class VeloSettingsActivity extends Activity {
                     }
                 }));
 
-        TextView about = ChromeTheme.text(this, "Velo Browser " + verName + " • com.velo.browser", 12f,
-                ChromeTheme.textSecondary(this, incognito), false);
+        TextView about = VeloTheme.text(this, "Velo Browser " + verName + " • com.velo.browser", 12f,
+                VeloTheme.textSecondary(this, incognito), false);
         about.setGravity(Gravity.CENTER);
         about.setPadding(0, dp(20), 0, dp(4));
         body.addView(about);
@@ -238,17 +310,18 @@ public class VeloSettingsActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
 
         ImageView ic = new ImageView(this);
-        ic.setImageDrawable(VeloIcons.stroke(this, iconPath, 20, ChromeTheme.textPrimary(this, incognito)));
+        ic.setImageDrawable(VeloIcons.stroke(this, iconPath, 20, VeloTheme.textPrimary(this, incognito)));
         card.addView(ic, new LinearLayout.LayoutParams(dp(22), dp(22)));
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(14), 0, dp(8), 0);
-        col.addView(ChromeTheme.text(this, title, 15f, ChromeTheme.textPrimary(this, incognito), true));
+        col.addView(VeloTheme.text(this, title, 15f, VeloTheme.textPrimary(this, incognito), true));
         if (!TextUtils.isEmpty(subtitle)) {
-            TextView s = ChromeTheme.text(this, subtitle, 12.5f, ChromeTheme.textSecondary(this, incognito), false);
+            TextView s = VeloTheme.text(this, subtitle, 12.5f, VeloTheme.textSecondary(this, incognito), false);
             s.setPadding(0, dp(3), 0, 0);
             col.addView(s);
+            card.setTag(s);
         }
         card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -265,8 +338,8 @@ public class VeloSettingsActivity extends Activity {
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.addView(ChromeTheme.text(this, title, 15f, ChromeTheme.textPrimary(this, incognito), true));
-        TextView s = ChromeTheme.text(this, sub, 12.5f, ChromeTheme.textSecondary(this, incognito), false);
+        col.addView(VeloTheme.text(this, title, 15f, VeloTheme.textPrimary(this, incognito), true));
+        TextView s = VeloTheme.text(this, sub, 12.5f, VeloTheme.textSecondary(this, incognito), false);
         s.setPadding(0, dp(3), dp(8), 0);
         col.addView(s);
         card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -289,8 +362,8 @@ public class VeloSettingsActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         int p = dp(16);
         card.setPadding(p, dp(14), p, dp(14));
-        card.setBackground(ChromeTheme.rounded(this, ChromeTheme.surface(this, incognito),
-                14f, 1, ChromeTheme.divider(this, incognito)));
+        card.setBackground(VeloTheme.rounded(this, VeloTheme.surface(this, incognito),
+                14f, 1, VeloTheme.divider(this, incognito)));
         return card;
     }
 
@@ -302,6 +375,6 @@ public class VeloSettingsActivity extends Activity {
     }
 
     private int dp(float v) {
-        return ChromeTheme.dp(this, v);
+        return VeloTheme.dp(this, v);
     }
 }

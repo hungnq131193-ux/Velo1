@@ -12,6 +12,7 @@ import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.widget.Toast;
 import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -23,12 +24,18 @@ import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
@@ -88,6 +95,16 @@ public final class VeloHlsDownloader {
 
     public static boolean isHlsTaskId(long systemDownloadId) {
         return systemDownloadId <= -1000L;
+    }
+
+    public static long allocateCustomTaskId() {
+        return ID_SEQ.decrementAndGet();
+    }
+
+    public static TaskStatus registerCustomTask(long taskId) {
+        TaskStatus st = new TaskStatus();
+        TASKS.put(Long.valueOf(taskId), st);
+        return st;
     }
 
     public static TaskStatus getTaskStatus(long systemDownloadId) {
@@ -190,9 +207,11 @@ public final class VeloHlsDownloader {
         if (ctx == null || TextUtils.isEmpty(playlistUrl)) {
             return;
         }
+        VeloDownloadNotifier.ensureNotificationPermissionIfNeeded(ctx);
         final Context appCtx = ctx.getApplicationContext();
         final Handler ui = new Handler(Looper.getMainLooper());
         final long taskId = ID_SEQ.decrementAndGet();
+        final int notifId = VeloDownloadNotifier.notifIdForTask(taskId);
         final long ts = System.currentTimeMillis();
         final String initialName = VeloVideoSniffer.suggestFileName(playlistUrl, suggestedTitle, true);
         final TaskStatus status = new TaskStatus();
@@ -201,6 +220,8 @@ public final class VeloHlsDownloader {
         final BrowserStorage storage = new BrowserStorage(appCtx.getFilesDir());
         storage.recordDownload(new BrowserStorage.DownloadItem(
                 initialName, playlistUrl, ts, taskId, -1L, ""), incognito);
+        VeloDownloadNotifier.notifyProgress(appCtx, notifId, initialName, -1, 0L, -1L,
+                "Đang chuẩn bị luồng video", incognito);
         Toast.makeText(ctx, "Đang tải & ghép luồng video: " + initialName, Toast.LENGTH_SHORT).show();
 
         Thread worker = new Thread(new Runnable() {
@@ -211,7 +232,7 @@ public final class VeloHlsDownloader {
                 } catch (RuntimeException e) {
                     VeloLog.w(TAG, "Thread priority skipped", e);
                 }
-                executeHlsMerge(appCtx, ui, storage, status, playlistUrl, referer, userAgent,
+                executeHlsMerge(appCtx, ui, storage, status, notifId, playlistUrl, referer, userAgent,
                         cookie, initialName, ts, incognito);
             }
         }, "VeloHlsMerger");
@@ -220,7 +241,7 @@ public final class VeloHlsDownloader {
     }
 
     private static void executeHlsMerge(final Context appCtx, Handler ui, BrowserStorage storage,
-                                        final TaskStatus status, String playlistUrl, String referer,
+                                        final TaskStatus status, int notifId, String playlistUrl, String referer,
                                         String ua, String cookie, final String initialName,
                                         long ts, boolean incognito) {
         OutputStream out = null;
@@ -271,30 +292,96 @@ public final class VeloHlsDownloader {
                 out = new FileOutputStream(fallbackFile);
             }
 
+            out = new BufferedOutputStream(out, 131072);
             if (isFmp4) {
                 byte[] initBytes = fetchBytes(media.initMapUrl, referer, ua, cookie, 16 * 1024 * 1024);
                 out.write(initBytes);
                 status.downloadedBytes += initBytes.length;
             }
 
-            Map<String, byte[]> keyCache = new HashMap<String, byte[]>(2);
-            for (int i = 0; i < media.segments.size(); i++) {
-                if (status.downloadedBytes > MAX_TOTAL_BYTES) {
-                    throw new IOException("HLS size exceeded safety cap");
+            // 4-thread parallel sliding-window HLS segment fetcher & AES-128 decryptor (max 8 segments in RAM)
+            final Map<String, byte[]> keyCache = new ConcurrentHashMap<String, byte[]>(4);
+            final String fRef = referer;
+            final String fUa = ua;
+            final String fCk = cookie;
+            final int totalSegs = media.segments.size();
+            final int poolThreads = Math.min(4, Math.max(1, totalSegs));
+            final int maxWindow = 8;
+            ExecutorService pool = Executors.newFixedThreadPool(poolThreads, new ThreadFactory() {
+                @Override
+                public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, "VeloHlsSegW");
+                    t.setDaemon(true);
+                    return t;
                 }
-                SegmentSpec seg = media.segments.get(i);
-                byte[] segBytes = fetchBytes(seg.url, referer, ua, cookie, 32 * 1024 * 1024);
-                if (seg.keyUrl != null) {
-                    byte[] key = keyCache.get(seg.keyUrl);
-                    if (key == null) {
-                        key = fetchBytes(seg.keyUrl, referer, ua, cookie, 256);
-                        keyCache.put(seg.keyUrl, key);
+            });
+            try {
+                ArrayDeque<Future<byte[]>> window = new ArrayDeque<Future<byte[]>>(maxWindow);
+                int nextSubmit = 0;
+                long lastEmitMs = 0L;
+                long speedStartMs = System.currentTimeMillis();
+                long speedStartBytes = status.downloadedBytes;
+                String speedText = "";
+                int lastNotifPct = -2;
+
+                for (int writeIdx = 0; writeIdx < totalSegs; writeIdx++) {
+                    while (nextSubmit < totalSegs && window.size() < maxWindow) {
+                        final SegmentSpec seg = media.segments.get(nextSubmit++);
+                        window.addLast(pool.submit(new Callable<byte[]>() {
+                            @Override
+                            public byte[] call() throws Exception {
+                                byte[] segBytes = fetchBytes(seg.url, fRef, fUa, fCk, 32 * 1024 * 1024);
+                                if (seg.keyUrl != null) {
+                                    byte[] key = keyCache.get(seg.keyUrl);
+                                    if (key == null) {
+                                        key = fetchBytes(seg.keyUrl, fRef, fUa, fCk, 256);
+                                        keyCache.put(seg.keyUrl, key);
+                                    }
+                                    segBytes = decryptAes128(segBytes, key, seg.explicitIv, seg.sequenceNumber);
+                                }
+                                return segBytes;
+                            }
+                        }));
                     }
-                    segBytes = decryptAes128(segBytes, key, seg.explicitIv, seg.sequenceNumber);
+                    if (status.downloadedBytes > MAX_TOTAL_BYTES) {
+                        throw new IOException("HLS size exceeded safety cap");
+                    }
+                    byte[] readySeg;
+                    try {
+                        readySeg = window.removeFirst().get();
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("HLS segment interrupted", ie);
+                    } catch (ExecutionException ee) {
+                        Throwable cause = ee.getCause();
+                        if (cause instanceof IOException) throw (IOException) cause;
+                        if (cause instanceof GeneralSecurityException) throw (GeneralSecurityException) cause;
+                        throw new IOException("HLS segment worker error", cause);
+                    }
+                    out.write(readySeg);
+                    status.downloadedBytes += readySeg.length;
+                    status.completedSegments = writeIdx + 1;
+                    int pct = Math.min(99, (status.completedSegments * 100) / Math.max(1, status.totalSegments));
+                    long now = System.currentTimeMillis();
+                    if (VeloDownloadNotifier.shouldEmitProgressUpdate(lastEmitMs, now, lastNotifPct, pct)) {
+                        long dt = now - speedStartMs;
+                        if (dt >= 450L) {
+                            speedText = VeloDownloadNotifier.formatSpeedBytesPerSec(
+                                    status.downloadedBytes - speedStartBytes, dt);
+                            speedStartMs = now;
+                            speedStartBytes = status.downloadedBytes;
+                        }
+                        lastEmitMs = now;
+                        lastNotifPct = pct;
+                        String phase = !speedText.isEmpty()
+                                ? ("Đang ghép video • " + speedText)
+                                : "Đang ghép video HLS";
+                        VeloDownloadNotifier.notifyProgress(appCtx, notifId, finalName, pct,
+                                status.downloadedBytes, -1L, phase, incognito);
+                    }
                 }
-                out.write(segBytes);
-                status.downloadedBytes += segBytes.length;
-                status.completedSegments = i + 1;
+            } finally {
+                pool.shutdownNow();
             }
             out.flush();
             out.close();
@@ -312,6 +399,7 @@ public final class VeloHlsDownloader {
             status.localUri = savedUri;
             status.running = false;
             storage.updateDownloadCompletion(ts, initialName, status.downloadedBytes, savedUri, incognito);
+            VeloDownloadNotifier.notifyCompleted(appCtx, notifId, finalName, status.downloadedBytes, incognito);
             final String toastName = finalName;
             ui.post(new Runnable() {
                 @Override
@@ -323,6 +411,8 @@ public final class VeloHlsDownloader {
             VeloLog.w(TAG, "HLS download failed", e);
             status.failed = true;
             status.running = false;
+            VeloDownloadNotifier.notifyFailed(appCtx, notifId, initialName,
+                    "Tải luồng video HLS thất bại", incognito);
             if (out != null) {
                 try {
                     out.close();
@@ -368,7 +458,46 @@ public final class VeloHlsDownloader {
         return cipher.doFinal(cipherBytes);
     }
 
+    private static final int MAX_FETCH_ATTEMPTS = 4;
+
+    /** Fetches with retries: a single dropped segment must not abort a download of hundreds of segments. */
     private static byte[] fetchBytes(String urlStr, String referer, String ua, String cookie, int maxBytes)
+            throws IOException {
+        IOException last = null;
+        for (int attempt = 1; attempt <= MAX_FETCH_ATTEMPTS; attempt++) {
+            try {
+                return fetchBytesOnce(urlStr, referer, ua, cookie, maxBytes);
+            } catch (HttpStatusException e) {
+                if (!VeloYoutubeExtractor.isRetryableHttp(e.code)) {
+                    throw e;
+                }
+                last = e;
+            } catch (IOException e) {
+                if (e.getMessage() != null && e.getMessage().startsWith("Segment exceeds")) {
+                    throw e;
+                }
+                last = e;
+            }
+            try {
+                Thread.sleep(600L * attempt);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted while retrying " + urlStr, ie);
+            }
+        }
+        throw last != null ? last : new IOException("Fetch failed: " + urlStr);
+    }
+
+    private static final class HttpStatusException extends IOException {
+        final int code;
+
+        HttpStatusException(int code, String url) {
+            super("HTTP " + code + " for " + url);
+            this.code = code;
+        }
+    }
+
+    private static byte[] fetchBytesOnce(String urlStr, String referer, String ua, String cookie, int maxBytes)
             throws IOException {
         HttpURLConnection conn = null;
         try {
@@ -381,17 +510,23 @@ public final class VeloHlsDownloader {
             }
             if (!TextUtils.isEmpty(referer)) {
                 conn.setRequestProperty("Referer", referer);
+                String origin = extractOriginHeader(referer);
+                if (!origin.isEmpty()) {
+                    conn.setRequestProperty("Origin", origin);
+                }
             }
             if (!TextUtils.isEmpty(cookie)) {
                 conn.setRequestProperty("Cookie", cookie);
             }
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
-                throw new IOException("HTTP " + code + " for " + urlStr);
+                conn.disconnect();
+                throw new HttpStatusException(code, urlStr);
             }
-            try (InputStream in = new BufferedInputStream(conn.getInputStream(), 16384)) {
-                ByteArrayOutputStream baos = new ByteArrayOutputStream(32768);
-                byte[] buf = new byte[8192];
+            // Do NOT call conn.disconnect() on 2xx: closing InputStream cleanly returns the warm TLS socket to Android's keep-alive pool
+            try (InputStream in = new BufferedInputStream(conn.getInputStream(), 32768)) {
+                ByteArrayOutputStream baos = new ByteArrayOutputStream(65536);
+                byte[] buf = new byte[16384];
                 int r;
                 while ((r = in.read(buf)) != -1) {
                     if (baos.size() + r > maxBytes) {
@@ -401,11 +536,20 @@ public final class VeloHlsDownloader {
                 }
                 return baos.toByteArray();
             }
-        } finally {
+        } catch (IOException e) {
             if (conn != null) {
                 conn.disconnect();
             }
+            throw e;
         }
+    }
+
+    private static String extractOriginHeader(String referer) {
+        if (referer == null) return "";
+        int scheme = referer.indexOf("://");
+        if (scheme <= 0) return "";
+        int slash = referer.indexOf('/', scheme + 3);
+        return slash > 0 ? referer.substring(0, slash) : referer;
     }
 
     private static String resolveUri(String baseUrl, String ref) {

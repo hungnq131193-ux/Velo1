@@ -29,7 +29,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 /**
- * Chrome Material 3 "Sử dụng DNS bảo mật" (DNS-over-HTTPS RFC 8484) configuration activity.
+ * Material 3 "Sử dụng DNS bảo mật" (DNS-over-HTTPS RFC 8484) configuration activity.
  */
 public class VeloSecureDnsActivity extends Activity {
 
@@ -68,12 +68,13 @@ public class VeloSecureDnsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dark = ChromeTheme.isDark(this, false);
+        dark = VeloTheme.isDark(this, false);
         Window w = getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        int bg = ChromeTheme.bg(this, false);
+        int bg = VeloTheme.bg(this, false);
         w.setStatusBarColor(bg);
         w.setNavigationBarColor(bg);
+        VeloTheme.applySystemBars(w, bg, bg, VeloTheme.isDark(this, false));
 
         View content = buildContent();
         setContentView(content);
@@ -88,7 +89,7 @@ public class VeloSecureDnsActivity extends Activity {
     private View buildContent() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(ChromeTheme.bg(this, false));
+        root.setBackgroundColor(VeloTheme.bg(this, false));
 
         LinearLayout appBar = new LinearLayout(this);
         appBarRef = appBar;
@@ -98,7 +99,7 @@ public class VeloSecureDnsActivity extends Activity {
         appBar.setMinimumHeight(dp(56));
 
         ImageView backBtn = new ImageView(this);
-        backBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.BACK, 22, ChromeTheme.textPrimary(this, false)));
+        backBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.BACK, 22, VeloTheme.textPrimary(this, false)));
         int bp = dp(10);
         backBtn.setPadding(bp, bp, bp, bp);
         backBtn.setContentDescription("Quay lại");
@@ -110,13 +111,13 @@ public class VeloSecureDnsActivity extends Activity {
         });
         appBar.addView(backBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
-        TextView barTitle = ChromeTheme.text(this, "Sử dụng DNS bảo mật", 19f, ChromeTheme.textPrimary(this, false), true);
+        TextView barTitle = VeloTheme.text(this, "Sử dụng DNS bảo mật", 19f, VeloTheme.textPrimary(this, false), true);
         barTitle.setPadding(dp(8), 0, 0, 0);
         appBar.addView(barTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(appBar);
 
         View div = new View(this);
-        div.setBackgroundColor(ChromeTheme.divider(this, false));
+        div.setBackgroundColor(VeloTheme.divider(this, false));
         root.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
         ScrollView scroll = new ScrollView(this);
@@ -132,10 +133,10 @@ public class VeloSecureDnsActivity extends Activity {
         masterCard.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout mCol = new LinearLayout(this);
         mCol.setOrientation(LinearLayout.VERTICAL);
-        mCol.addView(ChromeTheme.text(this, "Sử dụng DNS bảo mật", 15.5f, ChromeTheme.textPrimary(this, false), true));
-        TextView mSub = ChromeTheme.text(this,
+        mCol.addView(VeloTheme.text(this, "Sử dụng DNS bảo mật", 15.5f, VeloTheme.textPrimary(this, false), true));
+        TextView mSub = VeloTheme.text(this,
                 "Mã hóa truy vấn tên miền qua HTTPS (DoH) để tăng bảo mật và tốc độ mở trang.",
-                12.5f, ChromeTheme.textSecondary(this, false), false);
+                12.5f, VeloTheme.textSecondary(this, false), false);
         mSub.setPadding(0, dp(3), dp(8), 0);
         mCol.addView(mSub);
         masterCard.addView(mCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -161,7 +162,7 @@ public class VeloSecureDnsActivity extends Activity {
 
         radioAuto = new RadioButton(this);
         radioAuto.setText("Sử dụng nhà cung cấp dịch vụ hiện tại");
-        radioAuto.setTextColor(ChromeTheme.textPrimary(this, false));
+        radioAuto.setTextColor(VeloTheme.textPrimary(this, false));
         radioAuto.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         radioAuto.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -174,7 +175,7 @@ public class VeloSecureDnsActivity extends Activity {
 
         radioCustom = new RadioButton(this);
         radioCustom.setText("Chọn nhà cung cấp khác");
-        radioCustom.setTextColor(ChromeTheme.textPrimary(this, false));
+        radioCustom.setTextColor(VeloTheme.textPrimary(this, false));
         radioCustom.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         LinearLayout.LayoutParams rclp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -192,15 +193,15 @@ public class VeloSecureDnsActivity extends Activity {
         providerRow.setOrientation(LinearLayout.HORIZONTAL);
         providerRow.setGravity(Gravity.CENTER_VERTICAL);
         providerRow.setPadding(dp(12), dp(12), dp(12), dp(12));
-        providerRow.setBackground(ChromeTheme.rounded(this, ChromeTheme.omniboxBg(this, false), 10f, 0, 0));
+        providerRow.setBackground(VeloTheme.rounded(this, VeloTheme.omniboxBg(this, false), 10f, 0, 0));
         LinearLayout.LayoutParams prlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         prlp.topMargin = dp(10);
 
-        selectedProviderTv = ChromeTheme.text(this, "", 14.5f, ChromeTheme.textPrimary(this, false), true);
+        selectedProviderTv = VeloTheme.text(this, "", 14.5f, VeloTheme.textPrimary(this, false), true);
         providerRow.addView(selectedProviderTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         ImageView caret = new ImageView(this);
-        caret.setImageDrawable(VeloIcons.stroke(this, VeloIcons.CHEVRON_DOWN, 18, ChromeTheme.textSecondary(this, false)));
+        caret.setImageDrawable(VeloIcons.stroke(this, VeloIcons.CHEVRON_DOWN, 18, VeloTheme.textSecondary(this, false)));
         providerRow.addView(caret, new LinearLayout.LayoutParams(dp(20), dp(20)));
         providerRow.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -216,8 +217,8 @@ public class VeloSecureDnsActivity extends Activity {
         customUrlInput.setHint("https://dns.adguard-dns.com/dns-query");
         customUrlInput.setSingleLine(true);
         customUrlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        customUrlInput.setTextColor(ChromeTheme.textPrimary(this, false));
-        customUrlInput.setHintTextColor(ChromeTheme.textSecondary(this, false));
+        customUrlInput.setTextColor(VeloTheme.textPrimary(this, false));
+        customUrlInput.setHintTextColor(VeloTheme.textSecondary(this, false));
         customUrlInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         customUrlInput.setText(VeloConfig.getDnsCustomUrl(this));
         customUrlInput.addTextChangedListener(new TextWatcher() {
@@ -236,7 +237,7 @@ public class VeloSecureDnsActivity extends Activity {
         });
         customUrlBox.addView(customUrlInput);
 
-        customUrlErrorTv = ChromeTheme.text(this, "", 12f, 0xFFD93025, false);
+        customUrlErrorTv = VeloTheme.text(this, "", 12f, 0xFFD93025, false);
         customUrlErrorTv.setVisibility(View.GONE);
         customUrlBox.addView(customUrlErrorTv);
         modeCard.addView(customUrlBox);
@@ -248,14 +249,14 @@ public class VeloSecureDnsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dlp.topMargin = dp(12);
 
-        statusTv = ChromeTheme.text(this, "", 12.5f, ChromeTheme.textSecondary(this, false), false);
+        statusTv = VeloTheme.text(this, "", 12.5f, VeloTheme.textSecondary(this, false), false);
         diagCard.addView(statusTv);
 
-        TextView probeBtn = ChromeTheme.text(this, "Kiểm tra phân giải DoH thực tế", 13.5f,
+        TextView probeBtn = VeloTheme.text(this, "Kiểm tra phân giải DoH thực tế", 13.5f,
                 dark ? 0xFF041E49 : Color.WHITE, true);
         probeBtn.setGravity(Gravity.CENTER);
         probeBtn.setPadding(dp(14), dp(11), dp(14), dp(11));
-        probeBtn.setBackground(ChromeTheme.rounded(this, ChromeTheme.accent(this, false), 22f, 0, 0));
+        probeBtn.setBackground(VeloTheme.rounded(this, VeloTheme.accent(this, false), 22f, 0, 0));
         LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         pblp.topMargin = dp(12);
@@ -448,12 +449,12 @@ public class VeloSecureDnsActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         int p = dp(16);
         card.setPadding(p, dp(14), p, dp(14));
-        card.setBackground(ChromeTheme.rounded(this, ChromeTheme.surface(this, false),
-                14f, 1, ChromeTheme.divider(this, false)));
+        card.setBackground(VeloTheme.rounded(this, VeloTheme.surface(this, false),
+                14f, 1, VeloTheme.divider(this, false)));
         return card;
     }
 
     private int dp(float v) {
-        return ChromeTheme.dp(this, v);
+        return VeloTheme.dp(this, v);
     }
 }

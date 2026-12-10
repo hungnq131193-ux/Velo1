@@ -18,15 +18,15 @@ public class FinalReviewRegressionTest {
         assert !VeloVideoBridge.isDomPipIsolatedResult("");
         assert !VeloVideoBridge.isDomPipIsolatedResult(null);
 
-        // 3. Important #4: Incognito URLs must never persist into BraveShieldsEngine.lastActivePageUrl
-        BraveShieldsEngine.setIncognitoProcess(false);
-        BraveShieldsEngine.setLastActivePageUrl("https://vnexpress.net/tin-tuc");
-        assert "vnexpress.net".equals(BraveShieldsEngine.getLastActiveDomain());
-        BraveShieldsEngine.setIncognitoProcess(true);
-        BraveShieldsEngine.setLastActivePageUrl("https://secret-incognito.example/private");
-        assert "vnexpress.net".equals(BraveShieldsEngine.getLastActiveDomain())
-                : "Incognito navigation must never overwrite BraveShieldsEngine.lastActivePageUrl";
-        BraveShieldsEngine.setIncognitoProcess(false);
+        // 3. Important #4: Incognito URLs must never persist into ShieldsEngine.lastActivePageUrl
+        ShieldsEngine.setIncognitoProcess(false);
+        ShieldsEngine.setLastActivePageUrl("https://vnexpress.net/tin-tuc");
+        assert "vnexpress.net".equals(ShieldsEngine.getLastActiveDomain());
+        ShieldsEngine.setIncognitoProcess(true);
+        ShieldsEngine.setLastActivePageUrl("https://secret-incognito.example/private");
+        assert "vnexpress.net".equals(ShieldsEngine.getLastActiveDomain())
+                : "Incognito navigation must never overwrite ShieldsEngine.lastActivePageUrl";
+        ShieldsEngine.setIncognitoProcess(false);
 
         // 4. Important #6: External HTTP -> HTTPS auto-upgrade loop break & TLS failure fallback notice
         assert UrlClassifier.shouldFallbackToHttpsNotice("legacy.example", "http://legacy.example/login");
@@ -41,6 +41,9 @@ public class FinalReviewRegressionTest {
         assert WindowInsetsHelper.resolveTopInsetPx(0, 0, 56, 0) == 56
                 : "Edge-to-Edge window at y=0 with zero reported insets must use fallback";
         assert WindowInsetsHelper.resolveTopInsetPx(72, 84, 56, 0) == 84;
+        assert WindowInsetsHelper.resolveTopInsetPx(48, 0, 56, 48) == 0
+                : "A window already below the status bar must not be padded twice (fullscreen exit gap)";
+        assert WindowInsetsHelper.resolveTopInsetPx(96, 0, 56, 48) == 48;
 
         // 6. Important #8: data: URI decoding for direct data:/blob: downloads
         BrowserStorage.DecodedDataUri txt = BrowserStorage.decodeDataUri("data:text/plain;base64,VmVsbyAxLjAuMw==");

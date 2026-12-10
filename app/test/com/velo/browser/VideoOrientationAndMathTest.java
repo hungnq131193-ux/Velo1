@@ -2,13 +2,13 @@ package com.velo.browser;
 
 public class VideoOrientationAndMathTest {
     public static void main(String[] args) {
-        assert CocCocVideoMath.initialOrientation() == 6;
-        assert CocCocVideoMath.orientationForVideoSize(1920, 1080, false, 6) == 6;
-        assert CocCocVideoMath.orientationForVideoSize(1080, 1920, false, 6) == 1;
-        assert CocCocVideoMath.orientationForVideoSize(1080, 1920, true, 6) == 6;
-        int[] fit = CocCocVideoMath.computeVideoSize(2400, 1080, 1920, 1080, CocCocVideoMath.MODE_FIT);
+        assert VideoFitMath.initialOrientation() == 6;
+        assert VideoFitMath.orientationForVideoSize(1920, 1080, false, 6) == 6;
+        assert VideoFitMath.orientationForVideoSize(1080, 1920, false, 6) == 1;
+        assert VideoFitMath.orientationForVideoSize(1080, 1920, true, 6) == 6;
+        int[] fit = VideoFitMath.computeVideoSize(2400, 1080, 1920, 1080, VideoFitMath.MODE_FIT);
         assert fit[0] == 1920 && fit[1] == 1080;
-        int[] fill = CocCocVideoMath.computeVideoSize(2400, 1080, 1920, 1080, CocCocVideoMath.MODE_FILL);
+        int[] fill = VideoFitMath.computeVideoSize(2400, 1080, 1920, 1080, VideoFitMath.MODE_FILL);
         assert fill[0] == 2400 && fill[1] == 1350;
         assert "ACTION_VELO_PIP_PLAY_PAUSE".equals(VeloVideoBridge.ACTION_PIP_PLAY_PAUSE);
         assert "ACTION_VELO_PIP_REWIND".equals(VeloVideoBridge.ACTION_PIP_REWIND);

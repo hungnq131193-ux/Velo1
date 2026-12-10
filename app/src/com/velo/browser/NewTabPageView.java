@@ -20,10 +20,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 0ms Native Android Chrome New Tab Page (Normal & Incognito).
+ * 0ms native New Tab Page (Normal & Incognito).
  * Clean system typography, capsule search bar, 4x2 circular shortcuts, subtle privacy status chip.
  */
-public final class ChromeNtpView extends ScrollView {
+public final class NewTabPageView extends ScrollView {
 
     public interface Listener {
         void onOpenSearchOverlay();
@@ -47,12 +47,12 @@ public final class ChromeNtpView extends ScrollView {
     private final Listener listener;
     private final LinearLayout container;
 
-    public ChromeNtpView(Context ctx, boolean incognito, BrowserStorage storage, Listener listener) {
+    public NewTabPageView(Context ctx, boolean incognito, BrowserStorage storage, Listener listener) {
         super(ctx);
         this.incognito = incognito;
         this.storage = storage;
         this.listener = listener;
-        setTag("chrome_ntp_view");
+        setTag("velo_ntp_view");
         setFillViewport(true);
         setVerticalScrollBarEnabled(false);
 
@@ -67,12 +67,12 @@ public final class ChromeNtpView extends ScrollView {
 
     public void rebuild() {
         Context ctx = getContext();
-        boolean dark = ChromeTheme.isDark(ctx, incognito);
-        setBackgroundColor(ChromeTheme.bg(ctx, incognito));
+        boolean dark = VeloTheme.isDark(ctx, incognito);
+        setBackgroundColor(VeloTheme.bg(ctx, incognito));
         container.removeAllViews();
 
-        int sidePad = ChromeTheme.dp(ctx, 20);
-        container.setPadding(sidePad, ChromeTheme.dp(ctx, 36), sidePad, ChromeTheme.dp(ctx, 24));
+        int sidePad = VeloTheme.dp(ctx, 20);
+        container.setPadding(sidePad, VeloTheme.dp(ctx, 36), sidePad, VeloTheme.dp(ctx, 24));
 
         if (incognito) {
             buildIncognitoBody(ctx, dark);
@@ -82,13 +82,47 @@ public final class ChromeNtpView extends ScrollView {
     }
 
     private void buildNormalBody(final Context ctx, boolean dark) {
-        TextView brand = ChromeTheme.text(ctx, "Velo", 32f, ChromeTheme.textPrimary(ctx, false), true);
+        LinearLayout topAccountRow = new LinearLayout(ctx);
+        topAccountRow.setOrientation(LinearLayout.HORIZONTAL);
+        topAccountRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        boolean gSigned = VeloGoogleSyncManager.isGoogleSignedIn(ctx);
+        String gEmail = VeloGoogleSyncManager.getAccountEmail(ctx);
+        String chipLabel = gSigned
+                ? (!TextUtils.isEmpty(gEmail) ? gEmail : "Đã đồng bộ Google")
+                : "Đăng nhập Google";
+        if (chipLabel.length() > 22) {
+            chipLabel = chipLabel.substring(0, 21) + "...";
+        }
+        LinearLayout gChip = new LinearLayout(ctx);
+        gChip.setTag("ntp_google_sync_btn");
+        gChip.setOrientation(LinearLayout.HORIZONTAL);
+        gChip.setGravity(Gravity.CENTER_VERTICAL);
+        gChip.setPadding(VeloTheme.dp(ctx, 10), VeloTheme.dp(ctx, 6),
+                VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 6));
+        gChip.setBackground(VeloTheme.ripple(ctx, VeloTheme.surface(ctx, false), 18f, dark));
+        ImageView gIc = new ImageView(ctx);
+        gIc.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.USER, 16, VeloTheme.accent(ctx, false)));
+        gChip.addView(gIc, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 16)));
+        TextView gTv = VeloTheme.text(ctx, chipLabel, 12f, VeloTheme.textPrimary(ctx, false), true);
+        gTv.setPadding(VeloTheme.dp(ctx, 6), 0, 0, 0);
+        gChip.addView(gTv);
+        gChip.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                VeloGoogleSyncActivity.launch(ctx);
+            }
+        });
+        topAccountRow.addView(gChip);
+        container.addView(topAccountRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView brand = VeloTheme.text(ctx, "Velo", 32f, VeloTheme.textPrimary(ctx, false), true);
         brand.setLetterSpacing(-0.02f);
         brand.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = ChromeTheme.dp(ctx, 18);
-        blp.bottomMargin = ChromeTheme.dp(ctx, 24);
+        blp.topMargin = VeloTheme.dp(ctx, 10);
+        blp.bottomMargin = VeloTheme.dp(ctx, 24);
         container.addView(brand, blp);
 
         container.addView(buildSearchCapsule(ctx, dark));
@@ -100,7 +134,7 @@ public final class ChromeNtpView extends ScrollView {
         gridWrap.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams gwlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        gwlp.topMargin = ChromeTheme.dp(ctx, 28);
+        gwlp.topMargin = VeloTheme.dp(ctx, 28);
 
         int maxShortcuts = Math.min(7, items.size());
         int totalCells = maxShortcuts + 1; // +1 for "Thêm" button
@@ -112,7 +146,7 @@ public final class ChromeNtpView extends ScrollView {
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 if (i > 0) {
-                    rlp.topMargin = ChromeTheme.dp(ctx, 18);
+                    rlp.topMargin = VeloTheme.dp(ctx, 18);
                 }
                 gridWrap.addView(currentRow, rlp);
             }
@@ -131,23 +165,23 @@ public final class ChromeNtpView extends ScrollView {
         View spacer = new View(ctx);
         container.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
 
-        // Subtle single-line Chrome privacy status pill at bottom
+        // Subtle single-line privacy status pill at bottom
         LinearLayout statusRow = new LinearLayout(ctx);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
         statusRow.setGravity(Gravity.CENTER);
-        statusRow.setPadding(ChromeTheme.dp(ctx, 12), ChromeTheme.dp(ctx, 8),
-                ChromeTheme.dp(ctx, 12), ChromeTheme.dp(ctx, 8));
-        statusRow.setBackground(ChromeTheme.rounded(ctx, ChromeTheme.surface(ctx, false),
-                20f, 1, ChromeTheme.divider(ctx, false)));
+        statusRow.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 8),
+                VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 8));
+        statusRow.setBackground(VeloTheme.rounded(ctx, VeloTheme.surface(ctx, false),
+                20f, 1, VeloTheme.divider(ctx, false)));
 
         ImageView shieldIc = new ImageView(ctx);
-        shieldIc.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.SHIELD, 15, ChromeTheme.accent(ctx, false)));
-        statusRow.addView(shieldIc, new LinearLayout.LayoutParams(ChromeTheme.dp(ctx, 15), ChromeTheme.dp(ctx, 15)));
+        shieldIc.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.SHIELD, 15, VeloTheme.accent(ctx, false)));
+        statusRow.addView(shieldIc, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 15), VeloTheme.dp(ctx, 15)));
 
-        long blocked = BraveShieldsEngine.getTotalBlockedCount();
-        TextView shieldTv = ChromeTheme.text(ctx, "Đã chặn " + blocked, 12f,
-                ChromeTheme.textSecondary(ctx, false), true);
-        shieldTv.setPadding(ChromeTheme.dp(ctx, 6), 0, ChromeTheme.dp(ctx, 10), 0);
+        long blocked = ShieldsEngine.getTotalBlockedCount();
+        TextView shieldTv = VeloTheme.text(ctx, "Đã chặn " + blocked, 12f,
+                VeloTheme.textSecondary(ctx, false), true);
+        shieldTv.setPadding(VeloTheme.dp(ctx, 6), 0, VeloTheme.dp(ctx, 10), 0);
         shieldTv.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -157,16 +191,16 @@ public final class ChromeNtpView extends ScrollView {
         statusRow.addView(shieldTv);
 
         View dot = new View(ctx);
-        dot.setBackground(ChromeTheme.rounded(ctx, ChromeTheme.divider(ctx, false), 4f, 0, 0));
-        statusRow.addView(dot, new LinearLayout.LayoutParams(ChromeTheme.dp(ctx, 4), ChromeTheme.dp(ctx, 4)));
+        dot.setBackground(VeloTheme.rounded(ctx, VeloTheme.divider(ctx, false), 4f, 0, 0));
+        statusRow.addView(dot, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4)));
 
         String dns = VeloDnsVpnService.getSecureDnsSubtitle(ctx);
         if (dns.length() > 18) {
             dns = dns.substring(0, 17) + "...";
         }
-        TextView dnsTv = ChromeTheme.text(ctx, "DNS: " + dns, 12f,
-                ChromeTheme.textSecondary(ctx, false), false);
-        dnsTv.setPadding(ChromeTheme.dp(ctx, 10), 0, 0, 0);
+        TextView dnsTv = VeloTheme.text(ctx, "DNS: " + dns, 12f,
+                VeloTheme.textSecondary(ctx, false), false);
+        dnsTv.setPadding(VeloTheme.dp(ctx, 10), 0, 0, 0);
         dnsTv.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -177,32 +211,32 @@ public final class ChromeNtpView extends ScrollView {
 
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = ChromeTheme.dp(ctx, 28);
+        slp.topMargin = VeloTheme.dp(ctx, 28);
         container.addView(statusRow, slp);
     }
 
     private void buildIncognitoBody(Context ctx, boolean dark) {
         ImageView hat = new ImageView(ctx);
         hat.setImageDrawable(VeloIcons.chipLayer(ctx, VeloIcons.INCOGNITO, 64, 14,
-                ChromeTheme.DARK_TEXT, ChromeTheme.INCOGNITO_TOOLBAR));
+                VeloTheme.DARK_TEXT, VeloTheme.INCOGNITO_TOOLBAR));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
-                ChromeTheme.dp(ctx, 64), ChromeTheme.dp(ctx, 64));
-        hlp.topMargin = ChromeTheme.dp(ctx, 24);
-        hlp.bottomMargin = ChromeTheme.dp(ctx, 16);
+                VeloTheme.dp(ctx, 64), VeloTheme.dp(ctx, 64));
+        hlp.topMargin = VeloTheme.dp(ctx, 24);
+        hlp.bottomMargin = VeloTheme.dp(ctx, 16);
         container.addView(hat, hlp);
 
-        TextView title = ChromeTheme.text(ctx, "Bạn đã chuyển sang chế độ ẩn danh", 19f,
-                ChromeTheme.DARK_TEXT, true);
+        TextView title = VeloTheme.text(ctx, "Bạn đã chuyển sang chế độ ẩn danh", 19f,
+                VeloTheme.DARK_TEXT, true);
         title.setGravity(Gravity.CENTER);
         container.addView(title);
 
-        TextView desc = ChromeTheme.text(ctx,
+        TextView desc = VeloTheme.text(ctx,
                 "Tab ẩn danh chạy trên vùng dữ liệu tách biệt. Lịch sử, cookie và dữ liệu trang sẽ bị xóa sạch ngay khi bạn đóng tất cả tab ẩn danh.",
-                13.5f, ChromeTheme.DARK_SECONDARY, false);
+                13.5f, VeloTheme.DARK_SECONDARY, false);
         desc.setGravity(Gravity.CENTER);
-        desc.setLineSpacing(ChromeTheme.dp(ctx, 3), 1f);
-        desc.setPadding(ChromeTheme.dp(ctx, 8), ChromeTheme.dp(ctx, 10),
-                ChromeTheme.dp(ctx, 8), ChromeTheme.dp(ctx, 26));
+        desc.setLineSpacing(VeloTheme.dp(ctx, 3), 1f);
+        desc.setPadding(VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 10),
+                VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 26));
         container.addView(desc);
 
         container.addView(buildSearchCapsule(ctx, dark));
@@ -212,29 +246,29 @@ public final class ChromeNtpView extends ScrollView {
         LinearLayout pill = new LinearLayout(ctx);
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER_VERTICAL);
-        int h = ChromeTheme.dp(ctx, 52);
+        int h = VeloTheme.dp(ctx, 52);
         pill.setMinimumHeight(h);
-        pill.setPadding(ChromeTheme.dp(ctx, 16), 0, ChromeTheme.dp(ctx, 8), 0);
-        int bgColor = incognito ? ChromeTheme.INCOGNITO_TOOLBAR : ChromeTheme.omniboxBg(ctx, false);
-        pill.setBackground(ChromeTheme.ripple(ctx, bgColor, 26f, dark));
+        pill.setPadding(VeloTheme.dp(ctx, 16), 0, VeloTheme.dp(ctx, 8), 0);
+        int bgColor = incognito ? VeloTheme.INCOGNITO_TOOLBAR : VeloTheme.omniboxBg(ctx, false);
+        pill.setBackground(VeloTheme.ripple(ctx, bgColor, 26f, dark));
         pill.setContentDescription("Tìm kiếm hoặc nhập địa chỉ web");
 
         ImageView searchIc = new ImageView(ctx);
         searchIc.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.SEARCH, 20,
-                ChromeTheme.textSecondary(ctx, incognito)));
-        pill.addView(searchIc, new LinearLayout.LayoutParams(ChromeTheme.dp(ctx, 20), ChromeTheme.dp(ctx, 20)));
+                VeloTheme.textSecondary(ctx, incognito)));
+        pill.addView(searchIc, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 20), VeloTheme.dp(ctx, 20)));
 
-        TextView hint = ChromeTheme.text(ctx, "Tìm kiếm hoặc nhập địa chỉ web", 15f,
-                ChromeTheme.textSecondary(ctx, incognito), false);
+        TextView hint = VeloTheme.text(ctx, "Tìm kiếm hoặc nhập địa chỉ web", 15f,
+                VeloTheme.textSecondary(ctx, incognito), false);
         hint.setSingleLine(true);
         hint.setEllipsize(TextUtils.TruncateAt.END);
-        hint.setPadding(ChromeTheme.dp(ctx, 12), 0, ChromeTheme.dp(ctx, 8), 0);
+        hint.setPadding(VeloTheme.dp(ctx, 12), 0, VeloTheme.dp(ctx, 8), 0);
         pill.addView(hint, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         ImageView mic = new ImageView(ctx);
         mic.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.MIC, 20,
-                ChromeTheme.textPrimary(ctx, incognito)));
-        int mp = ChromeTheme.dp(ctx, 10);
+                VeloTheme.textPrimary(ctx, incognito)));
+        int mp = VeloTheme.dp(ctx, 10);
         mic.setPadding(mp, mp, mp, mp);
         mic.setContentDescription("Tìm bằng giọng nói");
         mic.setOnClickListener(new OnClickListener() {
@@ -243,7 +277,7 @@ public final class ChromeNtpView extends ScrollView {
                 if (listener != null) listener.onOpenVoiceSearch();
             }
         });
-        pill.addView(mic, new LinearLayout.LayoutParams(ChromeTheme.dp(ctx, 40), ChromeTheme.dp(ctx, 40)));
+        pill.addView(mic, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 40), VeloTheme.dp(ctx, 40)));
 
         pill.setOnClickListener(new OnClickListener() {
             @Override
@@ -260,26 +294,26 @@ public final class ChromeNtpView extends ScrollView {
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setPadding(ChromeTheme.dp(ctx, 4), ChromeTheme.dp(ctx, 4),
-                ChromeTheme.dp(ctx, 4), ChromeTheme.dp(ctx, 4));
+        col.setPadding(VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4),
+                VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4));
 
-        int circleBg = ChromeTheme.omniboxBg(ctx, false);
+        int circleBg = VeloTheme.omniboxBg(ctx, false);
         int fg = dark
                 ? TILE_ACCENTS_DARK[index % TILE_ACCENTS_DARK.length]
                 : TILE_ACCENTS_LIGHT[index % TILE_ACCENTS_LIGHT.length];
 
-        TextView badge = ChromeTheme.text(ctx, monogram(item.title, item.url), 18f, fg, true);
+        TextView badge = VeloTheme.text(ctx, monogram(item.title, item.url), 18f, fg, true);
         badge.setGravity(Gravity.CENTER);
-        badge.setBackground(ChromeTheme.ripple(ctx, circleBg, 24f, dark));
-        int sz = ChromeTheme.dp(ctx, 48);
+        badge.setBackground(VeloTheme.ripple(ctx, circleBg, 24f, dark));
+        int sz = VeloTheme.dp(ctx, 48);
         col.addView(badge, new LinearLayout.LayoutParams(sz, sz));
 
         String lblText = item.title.isEmpty() ? UrlClassifier.formatDisplayHost(item.url) : item.title;
-        TextView lbl = ChromeTheme.text(ctx, lblText, 12f, ChromeTheme.textPrimary(ctx, false), false);
+        TextView lbl = VeloTheme.text(ctx, lblText, 12f, VeloTheme.textPrimary(ctx, false), false);
         lbl.setSingleLine(true);
         lbl.setEllipsize(TextUtils.TruncateAt.END);
         lbl.setGravity(Gravity.CENTER);
-        lbl.setPadding(0, ChromeTheme.dp(ctx, 7), 0, 0);
+        lbl.setPadding(0, VeloTheme.dp(ctx, 7), 0, 0);
         col.addView(lbl, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -307,22 +341,22 @@ public final class ChromeNtpView extends ScrollView {
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setPadding(ChromeTheme.dp(ctx, 4), ChromeTheme.dp(ctx, 4),
-                ChromeTheme.dp(ctx, 4), ChromeTheme.dp(ctx, 4));
+        col.setPadding(VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4),
+                VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4));
 
         ImageView plus = new ImageView(ctx);
-        plus.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.PLUS, 20, ChromeTheme.textSecondary(ctx, false)));
-        int p = ChromeTheme.dp(ctx, 14);
+        plus.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.PLUS, 20, VeloTheme.textSecondary(ctx, false)));
+        int p = VeloTheme.dp(ctx, 14);
         plus.setPadding(p, p, p, p);
-        plus.setBackground(ChromeTheme.ripple(ctx, ChromeTheme.omniboxBg(ctx, false), 24f, dark));
+        plus.setBackground(VeloTheme.ripple(ctx, VeloTheme.omniboxBg(ctx, false), 24f, dark));
         plus.setContentDescription("Thêm lối tắt");
-        int sz = ChromeTheme.dp(ctx, 48);
+        int sz = VeloTheme.dp(ctx, 48);
         col.addView(plus, new LinearLayout.LayoutParams(sz, sz));
 
-        TextView lbl = ChromeTheme.text(ctx, "Thêm lối tắt", 12f, ChromeTheme.textSecondary(ctx, false), false);
+        TextView lbl = VeloTheme.text(ctx, "Thêm lối tắt", 12f, VeloTheme.textSecondary(ctx, false), false);
         lbl.setSingleLine(true);
         lbl.setGravity(Gravity.CENTER);
-        lbl.setPadding(0, ChromeTheme.dp(ctx, 7), 0, 0);
+        lbl.setPadding(0, VeloTheme.dp(ctx, 7), 0, 0);
         col.addView(lbl);
 
         OnClickListener addClick = new OnClickListener() {
@@ -342,8 +376,8 @@ public final class ChromeNtpView extends ScrollView {
         }
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
-        int p = ChromeTheme.dp(ctx, 18);
-        box.setPadding(p, ChromeTheme.dp(ctx, 12), p, ChromeTheme.dp(ctx, 6));
+        int p = VeloTheme.dp(ctx, 18);
+        box.setPadding(p, VeloTheme.dp(ctx, 12), p, VeloTheme.dp(ctx, 6));
 
         final EditText nameIn = new EditText(ctx);
         nameIn.setHint("Tên trang (ví dụ: Báo mới)");

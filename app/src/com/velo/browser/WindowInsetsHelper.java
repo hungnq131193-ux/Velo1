@@ -17,7 +17,9 @@ public final class WindowInsetsHelper {
                                         int fallbackStatusBarPx, int viewScreenY) {
         int best = Math.max(systemBarsTop, displayCutoutTop);
         if (best > 0) {
-            return best;
+            // Only the part of the status bar / cutout that actually overlaps the view needs padding:
+            // a window already laid out below the status bar must not be padded a second time.
+            return Math.max(0, best - Math.max(0, viewScreenY));
         }
         if (viewScreenY > 0) {
             return 0;

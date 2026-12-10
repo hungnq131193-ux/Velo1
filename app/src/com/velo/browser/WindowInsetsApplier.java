@@ -15,6 +15,11 @@ import android.view.WindowInsets;
  */
 public final class WindowInsetsApplier {
 
+    private static final int R_TAG_INSET_RELAYOUT = 0x7f5e0001;
+    private static final int R_TAG_INSET_LAST_Y = 0x7f5e0002;
+    private static final int R_TAG_INSET_LAST_INSETS = 0x7f5e0003;
+    private static final int R_TAG_INSET_LISTENER = 0x7f5e0004;
+
     private WindowInsetsApplier() {
     }
 
@@ -35,20 +40,37 @@ public final class WindowInsetsApplier {
 
     public static void applyHeaderAndBodyInsets(final View root, final View header, final View body,
                                                 final ViewGroup... extraOverlayStacks) {
+        applySplitBrowserBarsInsets(root, header, body, null, extraOverlayStacks);
+    }
+
+    public static void applyBrowserBarsInsets(final View root, final View header, final View body,
+                                                final boolean toolbarAtBottom,
+                                                final ViewGroup... extraOverlayStacks) {
+        applySplitBrowserBarsInsets(root, header, body, null, extraOverlayStacks);
+    }
+
+    public static void applySplitBrowserBarsInsets(final View root, final View topHeader,
+                                                     final View body, final View bottomBar,
+                                                     final ViewGroup... extraOverlayStacks) {
         if (root == null) {
             return;
         }
         final Context ctx = root.getContext();
         final int fallbackTop = getStatusBarFallbackPx(ctx);
-        final int hPadL = header != null ? header.getPaddingLeft() : 0;
-        final int hPadT = header != null ? header.getPaddingTop() : 0;
-        final int hPadR = header != null ? header.getPaddingRight() : 0;
-        final int hPadB = header != null ? header.getPaddingBottom() : 0;
+        final int hPadL = topHeader != null ? topHeader.getPaddingLeft() : 0;
+        final int hPadT = topHeader != null ? topHeader.getPaddingTop() : 0;
+        final int hPadR = topHeader != null ? topHeader.getPaddingRight() : 0;
+        final int hPadB = topHeader != null ? topHeader.getPaddingBottom() : 0;
 
         final int bPadL = body != null ? body.getPaddingLeft() : 0;
         final int bPadT = body != null ? body.getPaddingTop() : 0;
         final int bPadR = body != null ? body.getPaddingRight() : 0;
         final int bPadB = body != null ? body.getPaddingBottom() : 0;
+
+        final int nPadL = bottomBar != null ? bottomBar.getPaddingLeft() : 0;
+        final int nPadT = bottomBar != null ? bottomBar.getPaddingTop() : 0;
+        final int nPadR = bottomBar != null ? bottomBar.getPaddingRight() : 0;
+        final int nPadB = bottomBar != null ? bottomBar.getPaddingBottom() : 0;
 
         final int overlayCount = extraOverlayStacks != null ? extraOverlayStacks.length : 0;
         final View[] ovHeaders = new View[overlayCount];
@@ -72,12 +94,36 @@ public final class WindowInsetsApplier {
             }
         }
 
-        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+        if (root.getTag(R_TAG_INSET_RELAYOUT) == null) {
+            root.setTag(R_TAG_INSET_RELAYOUT, Boolean.TRUE);
+            // Leaving fullscreen video moves the window content back below the status bar a few frames
+            // after the insets were dispatched (and the re-dispatch is consumed above us): re-run the
+            // current listener with the last insets once the root really settled at a new Y.
+            root.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                @Override
+                public void onGlobalLayout() {
+                    Object last = root.getTag(R_TAG_INSET_LAST_Y);
+                    Object li = root.getTag(R_TAG_INSET_LAST_INSETS);
+                    Object cb = root.getTag(R_TAG_INSET_LISTENER);
+                    if (!(last instanceof Integer) || !(li instanceof WindowInsets)
+                            || !(cb instanceof View.OnApplyWindowInsetsListener)) {
+                        return;
+                    }
+                    int[] loc = new int[2];
+                    root.getLocationOnScreen(loc);
+                    if (loc[1] != (Integer) last) {
+                        ((View.OnApplyWindowInsetsListener) cb).onApplyWindowInsets(root, (WindowInsets) li);
+                    }
+                }
+            });
+        }
+        final View.OnApplyWindowInsetsListener insetsListener = new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                 if (insets == null) {
                     return null;
                 }
+                v.setTag(R_TAG_INSET_LAST_INSETS, insets);
                 int sysTop = 0;
                 int cutTop = 0;
                 int sysBottom = 0;
@@ -110,14 +156,23 @@ public final class WindowInsetsApplier {
 
                 int[] loc = new int[2];
                 v.getLocationOnScreen(loc);
+                v.setTag(R_TAG_INSET_LAST_Y, loc[1]);
                 int safeTop = WindowInsetsHelper.resolveTopInsetPx(sysTop, cutTop, fallbackTop, loc[1]);
                 int safeBottom = WindowInsetsHelper.resolveBottomInsetPx(sysBottom, imeBottom);
 
-                if (header != null) {
-                    header.setPadding(hPadL + sideL, hPadT + safeTop, hPadR + sideR, hPadB);
+                // Top address bar ALWAYS stays at the top and receives status-bar / cutout safeTop
+                if (topHeader != null) {
+                    topHeader.setPadding(hPadL + sideL, hPadT + safeTop, hPadR + sideR, hPadB);
                 }
-                if (body != null) {
-                    body.setPadding(bPadL + sideL, bPadT, bPadR + sideR, bPadB + safeBottom);
+                if (bottomBar != null) {
+                    if (body != null) {
+                        body.setPadding(bPadL + sideL, bPadT, bPadR + sideR, bPadB);
+                    }
+                    bottomBar.setPadding(nPadL + sideL, nPadT, nPadR + sideR, nPadB + safeBottom);
+                } else {
+                    if (body != null) {
+                        body.setPadding(bPadL + sideL, bPadT, bPadR + sideR, bPadB + safeBottom);
+                    }
                 }
                 for (int i = 0; i < overlayCount; i++) {
                     if (ovHeaders[i] != null) {
@@ -131,7 +186,9 @@ public final class WindowInsetsApplier {
                 }
                 return insets;
             }
-        });
+        };
+        root.setTag(R_TAG_INSET_LISTENER, insetsListener);
+        root.setOnApplyWindowInsetsListener(insetsListener);
         root.requestApplyInsets();
     }
 }

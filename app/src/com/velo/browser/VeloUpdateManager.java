@@ -370,7 +370,7 @@ public final class VeloUpdateManager {
                 VeloLog.w(TAG, "Version lookup fallback", e);
             }
         }
-        return "1.0.6";
+        return "1.0.7";
     }
 
     public static void checkForUpdatesInteractive(final Activity act) {
@@ -479,23 +479,23 @@ public final class VeloUpdateManager {
 
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
-        int pad = ChromeTheme.dp(act, 20);
-        box.setPadding(pad, ChromeTheme.dp(act, 16), pad, ChromeTheme.dp(act, 8));
+        int pad = VeloTheme.dp(act, 20);
+        box.setPadding(pad, VeloTheme.dp(act, 16), pad, VeloTheme.dp(act, 8));
 
-        final TextView statusTv = ChromeTheme.text(act,
+        final TextView statusTv = VeloTheme.text(act,
                 "Đang tải Velo v" + info.version + " từ GitHub...",
-                13.5f, ChromeTheme.textPrimary(act, false), false);
+                13.5f, VeloTheme.textPrimary(act, false), false);
         box.addView(statusTv);
 
         final ProgressBar bar = new ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);
         bar.setIndeterminate(info.apkSizeBytes <= 0L);
         if (bar.getProgressDrawable() != null) {
-            bar.getProgressDrawable().setColorFilter(ChromeTheme.accent(act, false), PorterDuff.Mode.SRC_IN);
+            bar.getProgressDrawable().setColorFilter(VeloTheme.accent(act, false), PorterDuff.Mode.SRC_IN);
         }
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, ChromeTheme.dp(act, 6));
-        blp.topMargin = ChromeTheme.dp(act, 14);
+                LinearLayout.LayoutParams.MATCH_PARENT, VeloTheme.dp(act, 6));
+        blp.topMargin = VeloTheme.dp(act, 14);
         box.addView(bar, blp);
 
         final AlertDialog progressDlg = new AlertDialog.Builder(act)

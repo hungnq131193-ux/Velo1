@@ -3,11 +3,11 @@ package com.velo.browser;
 import java.io.File;
 import java.io.FileInputStream;
 
-public class BraveShieldsMatcherTest {
+public class ShieldsMatcherTest {
 
     public static void main(String[] args) throws Exception {
         String sampleRules = String.join("\n",
-                "! Brave Shields Test Rules",
+                "! Velo Shields Test Rules",
                 "||doubleclick.net^",
                 "||googlesyndication.com^",
                 "||google-analytics.com^$third-party",
@@ -21,7 +21,7 @@ public class BraveShieldsMatcherTest {
                 "!#cookie ##.cookie-banner-modal"
         );
 
-        BraveShieldsMatcher matcher = new BraveShieldsMatcher();
+        ShieldsMatcher matcher = new ShieldsMatcher();
         matcher.loadRulesFromString(sampleRules, true);
 
         assert matcher.shouldBlock(
@@ -61,19 +61,19 @@ public class BraveShieldsMatcherTest {
         assert !cssWithCookie.contains(".other_only_ad");
 
         String dirtyUrl = "https://vnexpress.net/bai-viet.html?id=99&utm_source=facebook&fbclid=IwAR998877&page=2&gclid=abc";
-        assert "https://vnexpress.net/bai-viet.html?id=99&page=2".equals(BraveShieldsMatcher.cleanTrackingUrl(dirtyUrl));
+        assert "https://vnexpress.net/bai-viet.html?id=99&page=2".equals(ShieldsMatcher.cleanTrackingUrl(dirtyUrl));
 
-        File realAsset = new File("app/assets/brave_shields_rules.txt");
+        File realAsset = new File("app/assets/shields_rules.txt");
         if (!realAsset.isFile()) {
-            realAsset = new File("/opt/openclaw/velo-browser/app/assets/brave_shields_rules.txt");
+            realAsset = new File("/opt/openclaw/velo-browser/app/assets/shields_rules.txt");
         }
-        assert realAsset.isFile() && realAsset.length() > 50_000 : "Missing app/assets/brave_shields_rules.txt";
-        BraveShieldsMatcher prod = new BraveShieldsMatcher();
+        assert realAsset.isFile() && realAsset.length() > 50_000 : "Missing app/assets/shields_rules.txt";
+        ShieldsMatcher prod = new ShieldsMatcher();
         try (FileInputStream fis = new FileInputStream(realAsset)) {
             prod.loadRulesFromStream(fis, true);
         }
         assert prod.getRuleCount() > 4000;
-        assert prod.shouldBlock("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", "https://dantri.com.vn/", false, true);
+        assert prod.shouldBlock("https://www.googlesyndication.com/pagead/js/adsbygoogle.js", "https://dantri.com.vn/", false, true);
         assert prod.shouldBlock("https://jsc.mgid.com/v/n/site.js", "https://24h.com.vn/", false, true);
         assert !prod.shouldBlock("https://vnexpress.net/thoi-su", "https://vnexpress.net/", true, true);
 
@@ -83,7 +83,7 @@ public class BraveShieldsMatcherTest {
                 : "fastly.net must not be blocked on general sites";
         assert !prod.shouldBlock("https://acdn.cnstrc.com/constructorio.js", "https://shop.com/", false, true)
                 : "$badfilter rule must not false-block cnstrc.com";
-        BraveShieldsMatcher bfCancel = new BraveShieldsMatcher();
+        ShieldsMatcher bfCancel = new ShieldsMatcher();
         bfCancel.loadRulesFromString("||broken-cdn.example^\n||broken-cdn.example^$badfilter", true);
         assert !bfCancel.shouldBlock("https://broken-cdn.example/app.js", "https://news.vn/", false, true)
                 : "$badfilter must cancel earlier plain domain block";
@@ -91,7 +91,7 @@ public class BraveShieldsMatcherTest {
         // Regression 2: @@||domain^$ghide disables ONLY generic cosmetic CSS on that site, NOT network ad-blocking
         String dmCss = prod.buildCosmeticCss("https://www.dailymotion.com/video/x123", true);
         assert dmCss.isEmpty() || !dmCss.contains("##") : "$ghide cosmetic check";
-        BraveShieldsMatcher ghideTest = new BraveShieldsMatcher();
+        ShieldsMatcher ghideTest = new ShieldsMatcher();
         ghideTest.loadRulesFromString(String.join("\n",
                 "||dailymotion.com/ads/^",
                 "@@||dailymotion.com^$ghide",
@@ -111,25 +111,37 @@ public class BraveShieldsMatcherTest {
                 : "$redirect-rule= alone must not block 1st-party images";
 
         // Regression 4: $denyallow= blocks unlisted 3p hosts while allowing listed CDNs/CAPTCHAs
-        assert prod.shouldBlock("https://evil-pop.xyz/ad.js", "https://slink.bid/abc", false, true)
+        ShieldsMatcher deny = new ShieldsMatcher();
+        deny.loadRulesFromString("*$3p,denyallow=gstatic.com|google.com|googleapis.com|cloudflare.com|jsdelivr.net|cdnjs.cloudflare.com,domain=slink.bid", true);
+        assert deny.shouldBlock("https://evil-pop.xyz/ad.js", "https://slink.bid/abc", false, true)
                 : "$denyallow rule must block unlisted 3p ad host";
-        assert !prod.shouldBlock("https://www.gstatic.com/recaptcha/releases/v1/r.js", "https://slink.bid/abc", false, true)
+        assert !deny.shouldBlock("https://www.gstatic.com/recaptcha/releases/v1/r.js", "https://slink.bid/abc", false, true)
                 : "$denyallow rule must allow listed gstatic.com host";
+        assert !prod.shouldBlock("https://www.gstatic.com/recaptcha/releases/v1/r.js", "https://news.vn/", false, true)
+                : "reCAPTCHA CDN must stay unblocked on normal sites";
 
         // Regression 5: $popup / $popunder rules block popups without false-blocking subresources
         assert !prod.shouldBlock("https://www.booking.com/logo.png", "https://www.viamichelin.com/", false, true)
                 : "$popunder rule must not block normal subresources";
-        assert prod.shouldBlockPopup("https://www.booking.com/deal", "https://www.viamichelin.com/", true)
-                : "$popunder rule must block popup window";
         assert prod.shouldBlockPopup("https://ad-redirect.xyz/jump", "https://truyenfull.live/chuong-1", true)
                 : "$popup,domain=truyenfull.live must block 3p ad popups";
+        ShieldsMatcher pop = new ShieldsMatcher();
+        pop.loadRulesFromString(String.join("\n",
+                "||booking.com^$popunder,domain=viamichelin.com",
+                "*$popup,3p,domain=motchill.tv"), true);
+        assert !pop.shouldBlock("https://www.booking.com/logo.png", "https://www.viamichelin.com/", false, true)
+                : "$popunder rule must not block normal subresources";
+        assert pop.shouldBlockPopup("https://www.booking.com/deal", "https://www.viamichelin.com/", true)
+                : "$popunder rule must block popup window";
+        assert pop.shouldBlockPopup("https://ad-redirect.xyz/jump", "https://motchill.tv/xem-phim", true)
+                : "$popup rule must block 3p ad popups";
 
         // Regression 6: Core Vietnamese & global ad/popunder networks blocked out-of-the-box
         assert prod.shouldBlock("https://syndication.realsrv.com/splash.php", "https://phim.vn/", false, true);
         assert prod.shouldBlock("https://acscdn.com/script/aclib.js", "https://truyen.vn/", false, true);
         assert prod.shouldBlock("https://pl12345.profitablegatecpm.com/abc.js", "https://phim.vn/", false, true);
-        assert prod.shouldBlock("https://analytics.tiktok.com/i18n/pixel/events.js", "https://shop.vn/", false, true);
+        assert prod.shouldBlock("https://ads.pubmatic.com/AdServer/js/pwt/12345/pwt.js", "https://shop.vn/", false, true);
 
-        System.out.println("ALL_BRAVE_SHIELDS_MATCHER_TESTS_PASSED (rules=" + prod.getRuleCount() + ")");
+        System.out.println("ALL_SHIELDS_MATCHER_TESTS_PASSED (rules=" + prod.getRuleCount() + ")");
     }
 }

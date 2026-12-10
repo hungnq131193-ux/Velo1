@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Atomic file-backed persistence for Normal Tabs, Bookmarks, History, Quick Shortcuts, and Downloads.
@@ -24,6 +25,8 @@ public final class BrowserStorage {
 
     private static final String TAG = "BrowserStorage";
     private static final int MAX_HISTORY = 500;
+    /** Shared by every BrowserStorage instance: several instances point at the same files. */
+    private static final Object LOCK = new Object();
 
     public static final class TabState {
         public final String id;
@@ -40,12 +43,58 @@ public final class BrowserStorage {
     public static final class BookmarkItem {
         public final String title;
         public final String url;
+        /** When the bookmark was created (0 = unknown / legacy entry). Used by sync conflict resolution. */
+        public final long addedAtMs;
 
         public BookmarkItem(String title, String url) {
+            this(title, url, 0L);
+        }
+
+        public BookmarkItem(String title, String url, long addedAtMs) {
             this.title = safe(title);
             this.url = safe(url);
+            this.addedAtMs = Math.max(0L, addedAtMs);
         }
     }
+
+    /** A record that an item was deleted, so sync does not bring it back from another device. */
+    public static final class Tombstone {
+        public static final String KIND_BOOKMARK = "b";
+        public static final String KIND_HISTORY = "h";
+        /** URL-less marker: every history entry at or before {@link #deletedAtMs} was cleared. */
+        public static final String KIND_HISTORY_CLEAR_ALL = "H";
+
+        public final String kind;
+        public final String url;
+        public final long deletedAtMs;
+
+        public Tombstone(String kind, String url, long deletedAtMs) {
+            this.kind = safe(kind);
+            this.url = safe(url);
+            this.deletedAtMs = deletedAtMs;
+        }
+
+        String key() {
+            return kind + "\t" + url;
+        }
+    }
+
+    private static final int MAX_TOMBSTONES = 3000;
+    private static final long TOMBSTONE_TTL_MS = 180L * 24L * 3600L * 1000L;
+
+    /** Single background thread for disk writes requested from the UI thread. */
+    private static final java.util.concurrent.ExecutorService IO =
+            java.util.concurrent.Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
+                @Override
+                public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, "VeloStorageIO");
+                    t.setDaemon(true);
+                    t.setPriority(Thread.NORM_PRIORITY - 1);
+                    return t;
+                }
+            });
+    private static final java.util.concurrent.atomic.AtomicReference<Object[]> PENDING_TABS =
+            new java.util.concurrent.atomic.AtomicReference<Object[]>(null);
 
     public static final class HistoryItem {
         public final String title;
@@ -219,79 +268,96 @@ public final class BrowserStorage {
         }
     }
 
-    public synchronized void saveTabs(List<TabState> tabs, boolean incognito) {
-        if (incognito || baseDir == null) {
-            return;
-        }
-        List<String> lines = new ArrayList<String>();
-        if (tabs != null) {
-            for (TabState t : tabs) {
-                if (t != null && !t.url.isEmpty()) {
-                    lines.add(enc(t.id) + "\t" + enc(t.title) + "\t" + enc(t.url));
+    public void saveTabs(List<TabState> tabs, boolean incognito) {
+        synchronized (LOCK) {
+            if (incognito || baseDir == null) {
+                return;
+            }
+            List<String> lines = new ArrayList<String>();
+            if (tabs != null) {
+                for (TabState t : tabs) {
+                    if (t != null && !t.url.isEmpty()) {
+                        lines.add(enc(t.id) + "\t" + enc(t.title) + "\t" + enc(t.url));
+                    }
                 }
             }
+            writeLinesAtomic(new File(baseDir, "velo_tabs.tsv"), lines);
         }
-        writeLinesAtomic(new File(baseDir, "velo_tabs.tsv"), lines);
     }
 
-    public synchronized List<TabState> loadTabs() {
-        List<TabState> out = new ArrayList<TabState>();
-        for (String line : readLines(new File(baseDir, "velo_tabs.tsv"))) {
-            String[] p = line.split("\t", -1);
-            if (p.length >= 3 && !dec(p[2]).isEmpty()) {
-                out.add(new TabState(dec(p[0]), dec(p[1]), dec(p[2])));
-            }
-        }
-        return out;
-    }
-
-    public synchronized void recordHistory(String title, String url, long timestampMs, boolean incognito) {
-        if (incognito || baseDir == null || url == null || url.isEmpty() || url.startsWith("velo://")) {
-            return;
-        }
-        List<HistoryItem> existing = loadHistory();
-        List<HistoryItem> updated = new ArrayList<HistoryItem>(Math.min(MAX_HISTORY, existing.size() + 1));
-        updated.add(new HistoryItem(title == null || title.isEmpty() ? url : title, url, timestampMs));
-        for (HistoryItem it : existing) {
-            if (!it.url.equals(url) && updated.size() < MAX_HISTORY) {
-                updated.add(it);
-            }
-        }
-        saveHistoryList(updated);
-    }
-
-    public synchronized List<HistoryItem> loadHistory() {
-        List<HistoryItem> out = new ArrayList<HistoryItem>();
-        for (String line : readLines(new File(baseDir, "velo_history.tsv"))) {
-            String[] p = line.split("\t", -1);
-            if (p.length >= 3) {
-                long ts = 0L;
-                try {
-                    ts = Long.parseLong(p[2]);
-                } catch (NumberFormatException e) {
-                    VeloLog.w(TAG, "Invalid history timestamp", e);
+    public List<TabState> loadTabs() {
+        synchronized (LOCK) {
+            List<TabState> out = new ArrayList<TabState>();
+            for (String line : readLines(new File(baseDir, "velo_tabs.tsv"))) {
+                String[] p = line.split("\t", -1);
+                if (p.length >= 3 && !dec(p[2]).isEmpty()) {
+                    out.add(new TabState(dec(p[0]), dec(p[1]), dec(p[2])));
                 }
-                out.add(new HistoryItem(dec(p[0]), dec(p[1]), ts));
             }
+            return out;
         }
-        return out;
     }
 
-    public synchronized void deleteHistoryItem(String url) {
-        List<HistoryItem> cur = loadHistory();
-        List<HistoryItem> kept = new ArrayList<HistoryItem>();
-        for (HistoryItem it : cur) {
-            if (!it.url.equals(url)) {
-                kept.add(it);
+    public void recordHistory(String title, String url, long timestampMs, boolean incognito) {
+        synchronized (LOCK) {
+            if (incognito || baseDir == null || url == null || url.isEmpty() || url.startsWith("velo://")) {
+                return;
             }
+            List<HistoryItem> existing = loadHistory();
+            List<HistoryItem> updated = new ArrayList<HistoryItem>(Math.min(MAX_HISTORY, existing.size() + 1));
+            updated.add(new HistoryItem(title == null || title.isEmpty() ? url : title, url, timestampMs));
+            for (HistoryItem it : existing) {
+                if (!it.url.equals(url) && updated.size() < MAX_HISTORY) {
+                    updated.add(it);
+                }
+            }
+            saveHistoryList(updated);
         }
-        saveHistoryList(kept);
     }
 
-    public synchronized void clearHistory() {
-        File f = new File(baseDir, "velo_history.tsv");
-        if (f.exists() && !f.delete()) {
-            writeLinesAtomic(f, Collections.<String>emptyList());
+    public List<HistoryItem> loadHistory() {
+        synchronized (LOCK) {
+            List<HistoryItem> out = new ArrayList<HistoryItem>();
+            for (String line : readLines(new File(baseDir, "velo_history.tsv"))) {
+                String[] p = line.split("\t", -1);
+                if (p.length >= 3) {
+                    long ts = 0L;
+                    try {
+                        ts = Long.parseLong(p[2]);
+                    } catch (NumberFormatException e) {
+                        VeloLog.w(TAG, "Invalid history timestamp", e);
+                    }
+                    out.add(new HistoryItem(dec(p[0]), dec(p[1]), ts));
+                }
+            }
+            return out;
+        }
+    }
+
+    public void deleteHistoryItem(String url) {
+        synchronized (LOCK) {
+            if (url == null || url.isEmpty()) {
+                return;
+            }
+            List<HistoryItem> cur = loadHistory();
+            List<HistoryItem> kept = new ArrayList<HistoryItem>();
+            for (HistoryItem it : cur) {
+                if (!it.url.equals(url)) {
+                    kept.add(it);
+                }
+            }
+            saveHistoryList(kept);
+            addTombstone(new Tombstone(Tombstone.KIND_HISTORY, url, System.currentTimeMillis()));
+        }
+    }
+
+    public void clearHistory() {
+        synchronized (LOCK) {
+            File f = new File(baseDir, "velo_history.tsv");
+            if (f.exists() && !f.delete()) {
+                writeLinesAtomic(f, Collections.<String>emptyList());
+            }
+            addTombstone(new Tombstone(Tombstone.KIND_HISTORY_CLEAR_ALL, "", System.currentTimeMillis()));
         }
     }
 
@@ -303,170 +369,468 @@ public final class BrowserStorage {
         writeLinesAtomic(new File(baseDir, "velo_history.tsv"), lines);
     }
 
-    public synchronized boolean isBookmarked(String url) {
-        if (url == null || url.isEmpty()) {
+    /**
+     * Merges many history entries in one read + one write (sync import). Keeps the newest visit per URL,
+     * skips entries deleted locally after that visit, and caps the list at {@code MAX_HISTORY}.
+     *
+     * @return number of entries that were added or refreshed
+     */
+    public int mergeHistoryBatch(List<HistoryItem> incoming) {
+        synchronized (LOCK) {
+            if (baseDir == null || incoming == null || incoming.isEmpty()) {
+                return 0;
+            }
+            Map<String, Long> deleted = tombstoneTimes(Tombstone.KIND_HISTORY);
+            long clearedAt = latestClearAll();
+            java.util.LinkedHashMap<String, HistoryItem> byUrl = new java.util.LinkedHashMap<String, HistoryItem>();
+            for (HistoryItem it : loadHistory()) {
+                if (!byUrl.containsKey(it.url)) {
+                    byUrl.put(it.url, it);
+                }
+            }
+            int changed = 0;
+            for (HistoryItem in : incoming) {
+                if (in == null || in.url.isEmpty() || in.url.startsWith("velo://")) {
+                    continue;
+                }
+                Long delAt = deleted.get(in.url);
+                if (in.timestampMs <= clearedAt || (delAt != null && in.timestampMs <= delAt.longValue())) {
+                    continue;
+                }
+                HistoryItem prev = byUrl.get(in.url);
+                if (prev == null || in.timestampMs > prev.timestampMs) {
+                    byUrl.put(in.url, in);
+                    changed++;
+                }
+            }
+            if (changed == 0) {
+                return 0;
+            }
+            List<HistoryItem> all = new ArrayList<HistoryItem>(byUrl.values());
+            Collections.sort(all, new java.util.Comparator<HistoryItem>() {
+                @Override
+                public int compare(HistoryItem a, HistoryItem b) {
+                    return Long.compare(b.timestampMs, a.timestampMs);
+                }
+            });
+            if (all.size() > MAX_HISTORY) {
+                all = new ArrayList<HistoryItem>(all.subList(0, MAX_HISTORY));
+            }
+            saveHistoryList(all);
+            return changed;
+        }
+    }
+
+    public boolean isBookmarked(String url) {
+        synchronized (LOCK) {
+            if (url == null || url.isEmpty()) {
+                return false;
+            }
+            for (BookmarkItem b : loadBookmarks()) {
+                if (b.url.equals(url)) {
+                    return true;
+                }
+            }
             return false;
         }
-        for (BookmarkItem b : loadBookmarks()) {
-            if (b.url.equals(url)) {
-                return true;
+    }
+
+    public boolean toggleBookmark(String title, String url) {
+        synchronized (LOCK) {
+            if (url == null || url.isEmpty() || url.startsWith("velo://")) {
+                return false;
             }
+            long now = System.currentTimeMillis();
+            List<BookmarkItem> list = new ArrayList<BookmarkItem>(loadBookmarks());
+            for (int i = 0; i < list.size(); i++) {
+                if (list.get(i).url.equals(url)) {
+                    list.remove(i);
+                    saveBookmarks(list);
+                    addTombstone(new Tombstone(Tombstone.KIND_BOOKMARK, url, now));
+                    return false;
+                }
+            }
+            // Make sure the new bookmark is strictly newer than any earlier deletion of the same URL.
+            Long delAt = tombstoneTimes(Tombstone.KIND_BOOKMARK).get(url);
+            long addedAt = delAt != null ? Math.max(now, delAt.longValue() + 1L) : now;
+            list.add(0, new BookmarkItem(title == null || title.isEmpty() ? UrlClassifier.formatDisplayHost(url) : title,
+                    url, addedAt));
+            saveBookmarks(list);
+            return true;
+        }
+    }
+
+    public List<BookmarkItem> loadBookmarks() {
+        synchronized (LOCK) {
+            List<BookmarkItem> out = new ArrayList<BookmarkItem>();
+            for (String line : readLines(new File(baseDir, "velo_bookmarks.tsv"))) {
+                String[] p = line.split("\t", -1);
+                if (p.length >= 2 && !dec(p[1]).isEmpty()) {
+                    long added = p.length >= 3 ? parseLongOrDefault(p[2], 0L) : 0L;
+                    out.add(new BookmarkItem(dec(p[0]), dec(p[1]), added));
+                }
+            }
+            return out;
+        }
+    }
+
+    public void saveBookmarks(List<BookmarkItem> list) {
+        synchronized (LOCK) {
+            List<String> lines = new ArrayList<String>();
+            for (BookmarkItem b : list) {
+                lines.add(enc(b.title) + "\t" + enc(b.url) + "\t" + b.addedAtMs);
+            }
+            writeLinesAtomic(new File(baseDir, "velo_bookmarks.tsv"), lines);
+        }
+    }
+
+    /**
+     * Two-way bookmark merge for sync. A bookmark survives when it was added after the newest deletion
+     * of the same URL on either device; otherwise it is dropped.
+     *
+     * @return number of local bookmarks added or removed
+     */
+    public int mergeBookmarksBatch(List<BookmarkItem> remote) {
+        synchronized (LOCK) {
+            if (baseDir == null) {
+                return 0;
+            }
+            Map<String, Long> deleted = tombstoneTimes(Tombstone.KIND_BOOKMARK);
+            List<BookmarkItem> local = loadBookmarks();
+            java.util.LinkedHashMap<String, BookmarkItem> merged = new java.util.LinkedHashMap<String, BookmarkItem>();
+            int changed = 0;
+            for (BookmarkItem b : local) {
+                Long delAt = deleted.get(b.url);
+                if (delAt != null && b.addedAtMs <= delAt.longValue()) {
+                    changed++;
+                    continue;
+                }
+                if (!merged.containsKey(b.url)) {
+                    merged.put(b.url, b);
+                }
+            }
+            if (remote != null) {
+                for (BookmarkItem b : remote) {
+                    if (b == null || b.url.isEmpty() || merged.containsKey(b.url)) {
+                        continue;
+                    }
+                    Long delAt = deleted.get(b.url);
+                    if (delAt != null && b.addedAtMs <= delAt.longValue()) {
+                        continue;
+                    }
+                    merged.put(b.url, b);
+                    changed++;
+                }
+            }
+            if (changed > 0) {
+                saveBookmarks(new ArrayList<BookmarkItem>(merged.values()));
+            }
+            return changed;
+        }
+    }
+
+    /** Applies remote deletions to local history (history entries older than the deletion disappear). */
+    public int applyHistoryTombstones() {
+        synchronized (LOCK) {
+            if (baseDir == null) {
+                return 0;
+            }
+            Map<String, Long> deleted = tombstoneTimes(Tombstone.KIND_HISTORY);
+            long clearedAt = latestClearAll();
+            if (deleted.isEmpty() && clearedAt <= 0L) {
+                return 0;
+            }
+            List<HistoryItem> cur = loadHistory();
+            List<HistoryItem> kept = new ArrayList<HistoryItem>(cur.size());
+            for (HistoryItem it : cur) {
+                Long delAt = deleted.get(it.url);
+                if (it.timestampMs <= clearedAt || (delAt != null && it.timestampMs <= delAt.longValue())) {
+                    continue;
+                }
+                kept.add(it);
+            }
+            int removed = cur.size() - kept.size();
+            if (removed > 0) {
+                saveHistoryList(kept);
+            }
+            return removed;
+        }
+    }
+
+    public List<Tombstone> loadTombstones() {
+        synchronized (LOCK) {
+            List<Tombstone> out = new ArrayList<Tombstone>();
+            if (baseDir == null) {
+                return out;
+            }
+            for (String line : readLines(new File(baseDir, "velo_sync_tombstones.tsv"))) {
+                String[] p = line.split("\t", -1);
+                if (p.length >= 3) {
+                    out.add(new Tombstone(dec(p[0]), dec(p[1]), parseLongOrDefault(p[2], 0L)));
+                }
+            }
+            return out;
+        }
+    }
+
+    /** Adds tombstones (keeping the newest per item), prunes expired ones, and persists them. */
+    public int mergeTombstones(List<Tombstone> incoming) {
+        synchronized (LOCK) {
+            if (baseDir == null || incoming == null || incoming.isEmpty()) {
+                return 0;
+            }
+            java.util.LinkedHashMap<String, Tombstone> byKey = new java.util.LinkedHashMap<String, Tombstone>();
+            for (Tombstone t : loadTombstones()) {
+                putNewest(byKey, t);
+            }
+            int changed = 0;
+            for (Tombstone t : incoming) {
+                if (t != null && !t.kind.isEmpty() && putNewest(byKey, t)) {
+                    changed++;
+                }
+            }
+            if (changed > 0) {
+                saveTombstones(new ArrayList<Tombstone>(byKey.values()));
+            }
+            return changed;
+        }
+    }
+
+    private void addTombstone(Tombstone t) {
+        mergeTombstones(Collections.singletonList(t));
+    }
+
+    private static boolean putNewest(Map<String, Tombstone> byKey, Tombstone t) {
+        if (t.kind.equals(Tombstone.KIND_HISTORY_CLEAR_ALL)) {
+            t = new Tombstone(t.kind, "", t.deletedAtMs);
+        }
+        Tombstone prev = byKey.get(t.key());
+        if (prev == null || t.deletedAtMs > prev.deletedAtMs) {
+            byKey.put(t.key(), t);
+            return true;
         }
         return false;
     }
 
-    public synchronized boolean toggleBookmark(String title, String url) {
-        if (url == null || url.isEmpty() || url.startsWith("velo://")) {
-            return false;
-        }
-        List<BookmarkItem> list = new ArrayList<BookmarkItem>(loadBookmarks());
-        for (int i = 0; i < list.size(); i++) {
-            if (list.get(i).url.equals(url)) {
-                list.remove(i);
-                saveBookmarks(list);
-                return false;
+    private void saveTombstones(List<Tombstone> list) {
+        long cutoff = System.currentTimeMillis() - TOMBSTONE_TTL_MS;
+        List<Tombstone> keep = new ArrayList<Tombstone>(list.size());
+        for (Tombstone t : list) {
+            if (t.deletedAtMs >= cutoff || t.kind.equals(Tombstone.KIND_HISTORY_CLEAR_ALL)) {
+                keep.add(t);
             }
         }
-        list.add(0, new BookmarkItem(title == null || title.isEmpty() ? UrlClassifier.formatDisplayHost(url) : title, url));
-        saveBookmarks(list);
-        return true;
+        Collections.sort(keep, new java.util.Comparator<Tombstone>() {
+            @Override
+            public int compare(Tombstone a, Tombstone b) {
+                return Long.compare(b.deletedAtMs, a.deletedAtMs);
+            }
+        });
+        List<String> lines = new ArrayList<String>();
+        for (int i = 0; i < Math.min(MAX_TOMBSTONES, keep.size()); i++) {
+            Tombstone t = keep.get(i);
+            lines.add(enc(t.kind) + "\t" + enc(t.url) + "\t" + t.deletedAtMs);
+        }
+        writeLinesAtomic(new File(baseDir, "velo_sync_tombstones.tsv"), lines);
     }
 
-    public synchronized List<BookmarkItem> loadBookmarks() {
-        List<BookmarkItem> out = new ArrayList<BookmarkItem>();
-        for (String line : readLines(new File(baseDir, "velo_bookmarks.tsv"))) {
-            String[] p = line.split("\t", -1);
-            if (p.length >= 2 && !dec(p[1]).isEmpty()) {
-                out.add(new BookmarkItem(dec(p[0]), dec(p[1])));
+    private Map<String, Long> tombstoneTimes(String kind) {
+        Map<String, Long> out = new java.util.HashMap<String, Long>();
+        for (Tombstone t : loadTombstones()) {
+            if (t.kind.equals(kind)) {
+                Long prev = out.get(t.url);
+                if (prev == null || t.deletedAtMs > prev.longValue()) {
+                    out.put(t.url, Long.valueOf(t.deletedAtMs));
+                }
             }
         }
         return out;
     }
 
-    public synchronized void saveBookmarks(List<BookmarkItem> list) {
-        List<String> lines = new ArrayList<String>();
-        for (BookmarkItem b : list) {
-            lines.add(enc(b.title) + "\t" + enc(b.url));
-        }
-        writeLinesAtomic(new File(baseDir, "velo_bookmarks.tsv"), lines);
-    }
-
-    public synchronized List<ShortcutItem> loadShortcuts() {
-        File f = new File(baseDir, "velo_shortcuts.tsv");
-        if (!f.isFile()) {
-            return new ArrayList<ShortcutItem>(DEFAULT_SHORTCUTS);
-        }
-        List<ShortcutItem> out = new ArrayList<ShortcutItem>();
-        for (String line : readLines(f)) {
-            String[] p = line.split("\t", -1);
-            if (p.length >= 2 && !dec(p[1]).isEmpty()) {
-                out.add(new ShortcutItem(dec(p[0]), dec(p[1])));
+    private long latestClearAll() {
+        long best = 0L;
+        for (Tombstone t : loadTombstones()) {
+            if (t.kind.equals(Tombstone.KIND_HISTORY_CLEAR_ALL) && t.deletedAtMs > best) {
+                best = t.deletedAtMs;
             }
         }
-        return out;
+        return best;
     }
 
-    public synchronized void saveShortcuts(List<ShortcutItem> list) {
-        List<String> lines = new ArrayList<String>();
-        if (list != null) {
-            for (ShortcutItem s : list) {
-                if (s != null && !s.url.isEmpty()) {
-                    lines.add(enc(s.title) + "\t" + enc(s.url));
+    /** Records a visit on the storage thread so page loads never block the UI on disk I/O. */
+    public void recordHistoryAsync(final String title, final String url, final long timestampMs, boolean incognito) {
+        if (incognito || baseDir == null || url == null || url.isEmpty() || url.startsWith("velo://")) {
+            return;
+        }
+        IO.execute(new Runnable() {
+            @Override
+            public void run() {
+                recordHistory(title, url, timestampMs, false);
+            }
+        });
+    }
+
+    /**
+     * Saves the tab list on the storage thread. Rapid successive calls (title updates, redirects)
+     * coalesce into a single write of the newest list.
+     */
+    public void saveTabsAsync(List<TabState> tabs, boolean incognito) {
+        if (incognito || baseDir == null) {
+            return;
+        }
+        final Object[] job = new Object[]{this, new ArrayList<TabState>(tabs != null ? tabs : Collections.<TabState>emptyList())};
+        if (PENDING_TABS.getAndSet(job) != null) {
+            return; // A write is already queued; it will pick up this newest list.
+        }
+        IO.execute(new Runnable() {
+            @Override
+            @SuppressWarnings("unchecked")
+            public void run() {
+                Object[] latest = PENDING_TABS.getAndSet(null);
+                if (latest != null) {
+                    ((BrowserStorage) latest[0]).saveTabs((List<TabState>) latest[1], false);
                 }
             }
-        }
-        writeLinesAtomic(new File(baseDir, "velo_shortcuts.tsv"), lines);
+        });
     }
 
-    public synchronized void recordDownload(String fileName, String sourceUrl, long timestampMs, boolean incognito) {
-        recordDownload(new DownloadItem(fileName, sourceUrl, timestampMs), incognito);
+    /** Runs a task on the storage thread (ordered after pending async writes). */
+    public static void runOnStorageThread(Runnable r) {
+        if (r != null) {
+            IO.execute(r);
+        }
     }
 
-    public synchronized void recordDownload(DownloadItem item, boolean incognito) {
-        if (item == null || item.fileName.isEmpty()) {
-            return;
-        }
-        if (incognito) {
-            synchronized (INCOGNITO_DOWNLOADS) {
-                removeMatchingDownload(INCOGNITO_DOWNLOADS, item.timestampMs, item.fileName);
-                INCOGNITO_DOWNLOADS.add(0, item);
-                while (INCOGNITO_DOWNLOADS.size() > 100) {
-                    INCOGNITO_DOWNLOADS.remove(INCOGNITO_DOWNLOADS.size() - 1);
+    public List<ShortcutItem> loadShortcuts() {
+        synchronized (LOCK) {
+            File f = new File(baseDir, "velo_shortcuts.tsv");
+            if (!f.isFile()) {
+                return new ArrayList<ShortcutItem>(DEFAULT_SHORTCUTS);
+            }
+            List<ShortcutItem> out = new ArrayList<ShortcutItem>();
+            for (String line : readLines(f)) {
+                String[] p = line.split("\t", -1);
+                if (p.length >= 2 && !dec(p[1]).isEmpty()) {
+                    out.add(new ShortcutItem(dec(p[0]), dec(p[1])));
                 }
             }
-            return;
+            return out;
         }
-        if (baseDir == null) {
-            return;
-        }
-        List<DownloadItem> cur = new ArrayList<DownloadItem>(loadDownloads(false));
-        removeMatchingDownload(cur, item.timestampMs, item.fileName);
-        cur.add(0, item);
-        saveNormalDownloadsList(cur);
     }
 
-    public synchronized void updateDownloadCompletion(long timestampMs, String fileName,
-                                                      long finalSizeBytes, String finalLocalUri,
-                                                      boolean incognito) {
-        if (incognito) {
-            synchronized (INCOGNITO_DOWNLOADS) {
-                for (int i = 0; i < INCOGNITO_DOWNLOADS.size(); i++) {
-                    DownloadItem d = INCOGNITO_DOWNLOADS.get(i);
-                    if (d.timestampMs == timestampMs && d.fileName.equals(fileName)) {
-                        INCOGNITO_DOWNLOADS.set(i, new DownloadItem(
-                                d.fileName, d.sourceUrl, d.timestampMs, -1L, finalSizeBytes, finalLocalUri));
-                        return;
+    public void saveShortcuts(List<ShortcutItem> list) {
+        synchronized (LOCK) {
+            List<String> lines = new ArrayList<String>();
+            if (list != null) {
+                for (ShortcutItem s : list) {
+                    if (s != null && !s.url.isEmpty()) {
+                        lines.add(enc(s.title) + "\t" + enc(s.url));
                     }
                 }
             }
-            return;
+            writeLinesAtomic(new File(baseDir, "velo_shortcuts.tsv"), lines);
         }
-        if (baseDir == null) {
-            return;
+    }
+
+    public void recordDownload(String fileName, String sourceUrl, long timestampMs, boolean incognito) {
+        synchronized (LOCK) {
+            recordDownload(new DownloadItem(fileName, sourceUrl, timestampMs), incognito);
         }
-        List<DownloadItem> cur = new ArrayList<DownloadItem>(loadDownloads(false));
-        boolean updated = false;
-        for (int i = 0; i < cur.size(); i++) {
-            DownloadItem d = cur.get(i);
-            if (d.timestampMs == timestampMs && d.fileName.equals(fileName)) {
-                cur.set(i, new DownloadItem(
-                        d.fileName, d.sourceUrl, d.timestampMs, -1L, finalSizeBytes, finalLocalUri));
-                updated = true;
-                break;
+    }
+
+    public void recordDownload(DownloadItem item, boolean incognito) {
+        synchronized (LOCK) {
+            if (item == null || item.fileName.isEmpty()) {
+                return;
             }
-        }
-        if (updated) {
+            if (incognito) {
+                synchronized (INCOGNITO_DOWNLOADS) {
+                    removeMatchingDownload(INCOGNITO_DOWNLOADS, item.timestampMs, item.fileName);
+                    INCOGNITO_DOWNLOADS.add(0, item);
+                    while (INCOGNITO_DOWNLOADS.size() > 100) {
+                        INCOGNITO_DOWNLOADS.remove(INCOGNITO_DOWNLOADS.size() - 1);
+                    }
+                }
+                return;
+            }
+            if (baseDir == null) {
+                return;
+            }
+            List<DownloadItem> cur = new ArrayList<DownloadItem>(loadDownloads(false));
+            removeMatchingDownload(cur, item.timestampMs, item.fileName);
+            cur.add(0, item);
             saveNormalDownloadsList(cur);
         }
     }
 
-    public synchronized void deleteDownloadItem(long timestampMs, String fileName, boolean incognito) {
-        if (incognito) {
-            synchronized (INCOGNITO_DOWNLOADS) {
-                removeMatchingDownload(INCOGNITO_DOWNLOADS, timestampMs, fileName);
+    public void updateDownloadCompletion(long timestampMs, String fileName,
+                                                      long finalSizeBytes, String finalLocalUri,
+                                                      boolean incognito) {
+        synchronized (LOCK) {
+            if (incognito) {
+                synchronized (INCOGNITO_DOWNLOADS) {
+                    for (int i = 0; i < INCOGNITO_DOWNLOADS.size(); i++) {
+                        DownloadItem d = INCOGNITO_DOWNLOADS.get(i);
+                        if (d.timestampMs == timestampMs && d.fileName.equals(fileName)) {
+                            INCOGNITO_DOWNLOADS.set(i, new DownloadItem(
+                                    d.fileName, d.sourceUrl, d.timestampMs, -1L, finalSizeBytes, finalLocalUri));
+                            return;
+                        }
+                    }
+                }
+                return;
             }
-            return;
-        }
-        if (baseDir == null) {
-            return;
-        }
-        List<DownloadItem> cur = new ArrayList<DownloadItem>(loadDownloads(false));
-        if (removeMatchingDownload(cur, timestampMs, fileName)) {
-            saveNormalDownloadsList(cur);
+            if (baseDir == null) {
+                return;
+            }
+            List<DownloadItem> cur = new ArrayList<DownloadItem>(loadDownloads(false));
+            boolean updated = false;
+            for (int i = 0; i < cur.size(); i++) {
+                DownloadItem d = cur.get(i);
+                if (d.timestampMs == timestampMs && d.fileName.equals(fileName)) {
+                    cur.set(i, new DownloadItem(
+                            d.fileName, d.sourceUrl, d.timestampMs, -1L, finalSizeBytes, finalLocalUri));
+                    updated = true;
+                    break;
+                }
+            }
+            if (updated) {
+                saveNormalDownloadsList(cur);
+            }
         }
     }
 
-    public synchronized void clearDownloads(boolean incognito) {
-        if (incognito) {
-            clearIncognitoDownloads();
-            return;
+    public void deleteDownloadItem(long timestampMs, String fileName, boolean incognito) {
+        synchronized (LOCK) {
+            if (incognito) {
+                synchronized (INCOGNITO_DOWNLOADS) {
+                    removeMatchingDownload(INCOGNITO_DOWNLOADS, timestampMs, fileName);
+                }
+                return;
+            }
+            if (baseDir == null) {
+                return;
+            }
+            List<DownloadItem> cur = new ArrayList<DownloadItem>(loadDownloads(false));
+            if (removeMatchingDownload(cur, timestampMs, fileName)) {
+                saveNormalDownloadsList(cur);
+            }
         }
-        if (baseDir == null) {
-            return;
-        }
-        File f = new File(baseDir, "velo_downloads.tsv");
-        if (f.exists() && !f.delete()) {
-            writeLinesAtomic(f, Collections.<String>emptyList());
+    }
+
+    public void clearDownloads(boolean incognito) {
+        synchronized (LOCK) {
+            if (incognito) {
+                clearIncognitoDownloads();
+                return;
+            }
+            if (baseDir == null) {
+                return;
+            }
+            File f = new File(baseDir, "velo_downloads.tsv");
+            if (f.exists() && !f.delete()) {
+                writeLinesAtomic(f, Collections.<String>emptyList());
+            }
         }
     }
 
@@ -492,31 +856,35 @@ public final class BrowserStorage {
         writeLinesAtomic(new File(baseDir, "velo_downloads.tsv"), lines);
     }
 
-    public synchronized List<DownloadItem> loadDownloads() {
-        return loadDownloads(false);
+    public List<DownloadItem> loadDownloads() {
+        synchronized (LOCK) {
+            return loadDownloads(false);
+        }
     }
 
-    public synchronized List<DownloadItem> loadDownloads(boolean incognito) {
-        if (incognito) {
-            synchronized (INCOGNITO_DOWNLOADS) {
-                return new ArrayList<DownloadItem>(INCOGNITO_DOWNLOADS);
+    public List<DownloadItem> loadDownloads(boolean incognito) {
+        synchronized (LOCK) {
+            if (incognito) {
+                synchronized (INCOGNITO_DOWNLOADS) {
+                    return new ArrayList<DownloadItem>(INCOGNITO_DOWNLOADS);
+                }
             }
-        }
-        List<DownloadItem> out = new ArrayList<DownloadItem>();
-        if (baseDir == null) {
+            List<DownloadItem> out = new ArrayList<DownloadItem>();
+            if (baseDir == null) {
+                return out;
+            }
+            for (String line : readLines(new File(baseDir, "velo_downloads.tsv"))) {
+                String[] p = line.split("\t", -1);
+                if (p.length >= 3) {
+                    long ts = parseLongOrDefault(p[2], 0L);
+                    long dlId = p.length >= 4 ? parseLongOrDefault(p[3], -1L) : -1L;
+                    long sz = p.length >= 5 ? parseLongOrDefault(p[4], -1L) : -1L;
+                    String uri = p.length >= 6 ? dec(p[5]) : "";
+                    out.add(new DownloadItem(dec(p[0]), dec(p[1]), ts, dlId, sz, uri));
+                }
+            }
             return out;
         }
-        for (String line : readLines(new File(baseDir, "velo_downloads.tsv"))) {
-            String[] p = line.split("\t", -1);
-            if (p.length >= 3) {
-                long ts = parseLongOrDefault(p[2], 0L);
-                long dlId = p.length >= 4 ? parseLongOrDefault(p[3], -1L) : -1L;
-                long sz = p.length >= 5 ? parseLongOrDefault(p[4], -1L) : -1L;
-                String uri = p.length >= 6 ? dec(p[5]) : "";
-                out.add(new DownloadItem(dec(p[0]), dec(p[1]), ts, dlId, sz, uri));
-            }
-        }
-        return out;
     }
 
     private static long parseLongOrDefault(String s, long fallback) {

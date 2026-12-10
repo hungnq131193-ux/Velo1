@@ -18,11 +18,11 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Authentic Chrome Android Top-Right Overflow Menu (`⋮`):
+ * Top-right overflow menu (`⋮`):
  * - Top 5-icon Quick Action Bar (Forward, Bookmark, Downloads, Site Info, Reload/Stop)
  * - Clean Vertical Menu List (New Tab, Incognito, History, Downloads, Bookmarks, Find, Desktop checkbox, Shields, DNS, Settings)
  */
-public final class ChromeOverflowMenu {
+public final class OverflowMenu {
 
     public static final int ACTION_FORWARD = 1;
     public static final int ACTION_TOGGLE_BOOKMARK = 2;
@@ -65,7 +65,7 @@ public final class ChromeOverflowMenu {
             "Cài đặt"
     ));
 
-    private ChromeOverflowMenu() {
+    private OverflowMenu() {
     }
 
     public static List<String> quickActionLabels() {
@@ -76,37 +76,41 @@ public final class ChromeOverflowMenu {
         return ROW_LABELS;
     }
 
+    public static boolean shouldAnchorPopupUpward(int anchorScreenY, int screenHeightPx) {
+        return screenHeightPx > 0 && anchorScreenY > (screenHeightPx / 2);
+    }
+
     public static void show(Context ctx, View anchor, boolean incognito,
                             boolean canGoForward, boolean isBookmarked, boolean isLoading,
                             boolean isDesktopSite, long blockedCount, final Callback cb) {
         if (ctx == null || anchor == null) {
             return;
         }
-        boolean dark = ChromeTheme.isDark(ctx, incognito);
-        int cardBg = ChromeTheme.surfaceElevated(ctx, incognito);
-        int border = ChromeTheme.divider(ctx, incognito);
-        int textPri = ChromeTheme.textPrimary(ctx, incognito);
-        int textSec = ChromeTheme.textSecondary(ctx, incognito);
-        int accent = ChromeTheme.accent(ctx, incognito);
+        boolean dark = VeloTheme.isDark(ctx, incognito);
+        int cardBg = VeloTheme.surfaceElevated(ctx, incognito);
+        int border = VeloTheme.divider(ctx, incognito);
+        int textPri = VeloTheme.textPrimary(ctx, incognito);
+        int textSec = VeloTheme.textSecondary(ctx, incognito);
+        int accent = VeloTheme.accent(ctx, incognito);
 
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(ChromeTheme.rounded(ctx, cardBg, 16f, 1, border));
-        card.setPadding(1, ChromeTheme.dp(ctx, 4), 1, ChromeTheme.dp(ctx, 6));
+        card.setBackground(VeloTheme.rounded(ctx, cardBg, 16f, 1, border));
+        card.setPadding(1, VeloTheme.dp(ctx, 4), 1, VeloTheme.dp(ctx, 6));
 
-        int width = ChromeTheme.dp(ctx, 272);
+        int width = VeloTheme.dp(ctx, 272);
         final PopupWindow popup = new PopupWindow(card, width, ViewGroup.LayoutParams.WRAP_CONTENT, true);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        popup.setElevation(ChromeTheme.dp(ctx, 12));
+        popup.setElevation(VeloTheme.dp(ctx, 12));
         popup.setOutsideTouchable(true);
 
-        // 1. Top 5-icon Quick Action Bar (exact Chrome layout)
+        // 1. Top 5-icon Quick Action Bar 
         LinearLayout quickBar = new LinearLayout(ctx);
         quickBar.setOrientation(LinearLayout.HORIZONTAL);
         quickBar.setGravity(Gravity.CENTER_VERTICAL);
-        quickBar.setMinimumHeight(ChromeTheme.dp(ctx, 48));
-        quickBar.setPadding(ChromeTheme.dp(ctx, 6), ChromeTheme.dp(ctx, 2),
-                ChromeTheme.dp(ctx, 6), ChromeTheme.dp(ctx, 2));
+        quickBar.setMinimumHeight(VeloTheme.dp(ctx, 48));
+        quickBar.setPadding(VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 2),
+                VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 2));
 
         quickBar.addView(quickIcon(ctx, dark, VeloIcons.FORWARD, QUICK_LABELS.get(0),
                 canGoForward ? textPri : textSec, canGoForward, popup, cb, ACTION_FORWARD));
@@ -146,15 +150,25 @@ public final class ChromeOverflowMenu {
 
         scroll.addView(list);
         int maxMenuH = Math.round(ctx.getResources().getDisplayMetrics().heightPixels * 0.72f);
-        int scrollH = maxMenuH >= ChromeTheme.dp(ctx, 540)
+        int scrollH = maxMenuH >= VeloTheme.dp(ctx, 540)
                 ? ViewGroup.LayoutParams.WRAP_CONTENT
                 : maxMenuH;
         card.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 scrollH));
 
-        popup.showAsDropDown(anchor, -width + anchor.getWidth() - ChromeTheme.dp(ctx, 6),
-                -anchor.getHeight() + ChromeTheme.dp(ctx, 6));
+        int[] loc = new int[2];
+        anchor.getLocationOnScreen(loc);
+        int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
+        if (shouldAnchorPopupUpward(loc[1], screenH)) {
+            int bottomOffset = Math.max(VeloTheme.dp(ctx, 8),
+                    (screenH - loc[1]) + VeloTheme.dp(ctx, 4));
+            popup.showAtLocation(anchor, Gravity.BOTTOM | Gravity.END,
+                    VeloTheme.dp(ctx, 8), bottomOffset);
+        } else {
+            popup.showAsDropDown(anchor, -width + anchor.getWidth() - VeloTheme.dp(ctx, 6),
+                    -anchor.getHeight() + VeloTheme.dp(ctx, 6));
+        }
     }
 
     private static View quickIcon(Context ctx, boolean dark, String path, String desc,
@@ -162,13 +176,13 @@ public final class ChromeOverflowMenu {
                                   final Callback cb, final int actionId) {
         ImageView iv = new ImageView(ctx);
         iv.setImageDrawable(VeloIcons.stroke(ctx, path, 20, tint));
-        int p = ChromeTheme.dp(ctx, 11);
+        int p = VeloTheme.dp(ctx, 11);
         iv.setPadding(p, p, p, p);
         iv.setContentDescription(desc);
         iv.setAlpha(enabled ? 1.0f : 0.35f);
         iv.setEnabled(enabled);
         if (enabled) {
-            iv.setBackground(ChromeTheme.ripple(ctx, Color.TRANSPARENT, 20f, dark));
+            iv.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 20f, dark));
             iv.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -177,11 +191,11 @@ public final class ChromeOverflowMenu {
                 }
             });
         }
-        return new LinearLayout.LayoutParams(0, ChromeTheme.dp(ctx, 44), 1f) != null ? applyWeight(iv, ctx) : iv;
+        return new LinearLayout.LayoutParams(0, VeloTheme.dp(ctx, 44), 1f) != null ? applyWeight(iv, ctx) : iv;
     }
 
     private static View applyWeight(View v, Context ctx) {
-        v.setLayoutParams(new LinearLayout.LayoutParams(0, ChromeTheme.dp(ctx, 44), 1f));
+        v.setLayoutParams(new LinearLayout.LayoutParams(0, VeloTheme.dp(ctx, 44), 1f));
         return v;
     }
 
@@ -191,21 +205,21 @@ public final class ChromeOverflowMenu {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(ChromeTheme.dp(ctx, 45));
-        row.setPadding(ChromeTheme.dp(ctx, 16), ChromeTheme.dp(ctx, 10),
-                ChromeTheme.dp(ctx, 16), ChromeTheme.dp(ctx, 10));
-        row.setBackground(ChromeTheme.ripple(ctx, Color.TRANSPARENT, 0f, dark));
+        row.setMinimumHeight(VeloTheme.dp(ctx, 45));
+        row.setPadding(VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 10),
+                VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 10));
+        row.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 0f, dark));
 
         ImageView ic = new ImageView(ctx);
         ic.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 20, textPri));
-        row.addView(ic, new LinearLayout.LayoutParams(ChromeTheme.dp(ctx, 22), ChromeTheme.dp(ctx, 22)));
+        row.addView(ic, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 22), VeloTheme.dp(ctx, 22)));
 
-        TextView tv = ChromeTheme.text(ctx, label, 15f, textPri, false);
-        tv.setPadding(ChromeTheme.dp(ctx, 16), 0, ChromeTheme.dp(ctx, 8), 0);
+        TextView tv = VeloTheme.text(ctx, label, 15f, textPri, false);
+        tv.setPadding(VeloTheme.dp(ctx, 16), 0, VeloTheme.dp(ctx, 8), 0);
         row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         if (badge != null && !badge.isEmpty()) {
-            TextView b = ChromeTheme.text(ctx, badge, 12f, badgeColor, true);
+            TextView b = VeloTheme.text(ctx, badge, 12f, badgeColor, true);
             row.addView(b);
         }
 
@@ -225,17 +239,17 @@ public final class ChromeOverflowMenu {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(ChromeTheme.dp(ctx, 45));
-        row.setPadding(ChromeTheme.dp(ctx, 16), ChromeTheme.dp(ctx, 6),
-                ChromeTheme.dp(ctx, 12), ChromeTheme.dp(ctx, 6));
-        row.setBackground(ChromeTheme.ripple(ctx, Color.TRANSPARENT, 0f, dark));
+        row.setMinimumHeight(VeloTheme.dp(ctx, 45));
+        row.setPadding(VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 6),
+                VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 6));
+        row.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 0f, dark));
 
         ImageView ic = new ImageView(ctx);
         ic.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.MONITOR, 20, textPri));
-        row.addView(ic, new LinearLayout.LayoutParams(ChromeTheme.dp(ctx, 22), ChromeTheme.dp(ctx, 22)));
+        row.addView(ic, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 22), VeloTheme.dp(ctx, 22)));
 
-        TextView tv = ChromeTheme.text(ctx, "Trang web cho máy tính", 15f, textPri, false);
-        tv.setPadding(ChromeTheme.dp(ctx, 16), 0, ChromeTheme.dp(ctx, 8), 0);
+        TextView tv = VeloTheme.text(ctx, "Trang web cho máy tính", 15f, textPri, false);
+        tv.setPadding(VeloTheme.dp(ctx, 16), 0, VeloTheme.dp(ctx, 8), 0);
         row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         CheckBox box = new CheckBox(ctx);
@@ -260,8 +274,8 @@ public final class ChromeOverflowMenu {
         v.setBackgroundColor(color);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 1);
-        lp.topMargin = ChromeTheme.dp(ctx, 3);
-        lp.bottomMargin = ChromeTheme.dp(ctx, 3);
+        lp.topMargin = VeloTheme.dp(ctx, 3);
+        lp.bottomMargin = VeloTheme.dp(ctx, 3);
         v.setLayoutParams(lp);
         return v;
     }

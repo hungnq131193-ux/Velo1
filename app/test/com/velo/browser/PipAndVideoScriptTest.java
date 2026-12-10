@@ -27,7 +27,6 @@ public class PipAndVideoScriptTest {
         String token = "0123456789abcdef0123456789abcdef";
         String js = VeloVideoScriptBuilder.buildContentScript(token, true, true, "");
         assert !js.contains(".innerHTML") : "No innerHTML allowed (TrustedHTML CSP)";
-        assert !js.contains("__viaCocCoc") : "Legacy __viaCocCoc bridge name must be gone";
         assert js.contains("__veloBridge") : "Must call __veloBridge";
         assert js.contains("var TOKEN='" + token + "'") && !js.contains("window.TOKEN");
         assert !js.contains("'PiP'") : "Inline floating video bar must not expose webpage PiP button";

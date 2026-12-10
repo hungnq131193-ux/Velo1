@@ -30,7 +30,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Chrome Material 3 Privacy & Adblock settings screen ("Chặn quảng cáo & trình theo dõi").
+ * Material 3 Privacy & Adblock settings screen ("Chặn quảng cáo & trình theo dõi").
  */
 public class VeloShieldsActivity extends Activity {
 
@@ -66,19 +66,20 @@ public class VeloShieldsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dark = ChromeTheme.isDark(this, false);
+        dark = VeloTheme.isDark(this, false);
         Window w = getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        int bg = ChromeTheme.bg(this, false);
+        int bg = VeloTheme.bg(this, false);
         w.setStatusBarColor(bg);
         w.setNavigationBarColor(bg);
+        VeloTheme.applySystemBars(w, bg, bg, VeloTheme.isDark(this, false));
 
-        BraveShieldsEngine.init(this);
+        ShieldsEngine.init(this);
         String passedUrl = getIntent() != null ? getIntent().getStringExtra(EXTRA_PAGE_URL) : null;
         if (!TextUtils.isEmpty(passedUrl)) {
-            BraveShieldsEngine.setLastActivePageUrl(passedUrl);
+            ShieldsEngine.setLastActivePageUrl(passedUrl);
         }
-        activeDomain = BraveShieldsEngine.getLastActiveDomain();
+        activeDomain = ShieldsEngine.getLastActiveDomain();
 
         View content = buildContent();
         setContentView(content);
@@ -88,7 +89,7 @@ public class VeloShieldsActivity extends Activity {
     private View buildContent() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(ChromeTheme.bg(this, false));
+        root.setBackgroundColor(VeloTheme.bg(this, false));
 
         LinearLayout appBar = new LinearLayout(this);
         appBarRef = appBar;
@@ -98,7 +99,7 @@ public class VeloShieldsActivity extends Activity {
         appBar.setMinimumHeight(dp(56));
 
         ImageView backBtn = new ImageView(this);
-        backBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.BACK, 22, ChromeTheme.textPrimary(this, false)));
+        backBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.BACK, 22, VeloTheme.textPrimary(this, false)));
         int bp = dp(10);
         backBtn.setPadding(bp, bp, bp, bp);
         backBtn.setContentDescription("Quay lại");
@@ -110,13 +111,13 @@ public class VeloShieldsActivity extends Activity {
         });
         appBar.addView(backBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
-        TextView title = ChromeTheme.text(this, "Chặn quảng cáo", 19f, ChromeTheme.textPrimary(this, false), true);
+        TextView title = VeloTheme.text(this, "Chặn quảng cáo", 19f, VeloTheme.textPrimary(this, false), true);
         title.setPadding(dp(8), 0, 0, 0);
         appBar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(appBar);
 
         View divider = new View(this);
-        divider.setBackgroundColor(ChromeTheme.divider(this, false));
+        divider.setBackgroundColor(VeloTheme.divider(this, false));
         root.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
         ScrollView scroll = new ScrollView(this);
@@ -130,17 +131,17 @@ public class VeloShieldsActivity extends Activity {
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setPadding(dp(18), dp(18), dp(18), dp(18));
-        hero.setBackground(ChromeTheme.rounded(this, ChromeTheme.accentSoft(this, false), 16f, 0, 0));
+        hero.setBackground(VeloTheme.rounded(this, VeloTheme.accentSoft(this, false), 16f, 0, 0));
 
-        TextView heroLbl = ChromeTheme.text(this, "QUẢNG CÁO & TRÌNH THEO DÕI ĐÃ CHẶN", 11f,
-                ChromeTheme.accent(this, false), true);
+        TextView heroLbl = VeloTheme.text(this, "QUẢNG CÁO & TRÌNH THEO DÕI ĐÃ CHẶN", 11f,
+                VeloTheme.accent(this, false), true);
         hero.addView(heroLbl);
 
-        blockedCountTv = ChromeTheme.text(this, "0", 34f, ChromeTheme.accent(this, false), true);
+        blockedCountTv = VeloTheme.text(this, "0", 34f, VeloTheme.accent(this, false), true);
         blockedCountTv.setPadding(0, dp(6), 0, dp(4));
         hero.addView(blockedCountTv);
 
-        savedDataTv = ChromeTheme.text(this, "", 12.5f, ChromeTheme.textSecondary(this, false), false);
+        savedDataTv = VeloTheme.text(this, "", 12.5f, VeloTheme.textSecondary(this, false), false);
         hero.addView(savedDataTv);
         body.addView(hero);
 
@@ -150,13 +151,33 @@ public class VeloShieldsActivity extends Activity {
         rebuildActiveSiteCard();
 
         body.addView(makeSwitchCard("Bật chặn quảng cáo",
-                "Chặn mạng quảng cáo, mã theo dõi và cửa sổ bật lên trên mọi trang.",
-                VeloConfig.isBraveShieldsEnabled(this),
+                "Chặn mạng quảng cáo, mã theo dõi và biểu ngữ độc hại trên mọi trang.",
+                VeloConfig.isShieldsEnabled(this),
                 new CompoundButton.OnCheckedChangeListener() {
                     @Override
                     public void onCheckedChanged(CompoundButton btn, boolean checked) {
-                        VeloConfig.setBraveShieldsEnabled(VeloShieldsActivity.this, checked);
+                        VeloConfig.setShieldsEnabled(VeloShieldsActivity.this, checked);
                         refreshStatsHeader();
+                    }
+                }));
+
+        body.addView(makeSwitchCard("Chặn cửa sổ bật lên (Popup / Popunder)",
+                "Ngăn trang web tự mở tab quảng cáo hoặc cửa sổ đè lên màn hình.",
+                VeloConfig.isBlockPopupsEnabled(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton btn, boolean checked) {
+                        VeloConfig.setBlockPopupsEnabled(VeloShieldsActivity.this, checked);
+                    }
+                }));
+
+        body.addView(makeSwitchCard("Chặn trang tự nhảy sang web/ứng dụng khác",
+                "Chặn tự động chuyển hướng sang sàn TMĐT, trang quảng cáo hoặc tự mở app ngoài khi không bấm.",
+                VeloConfig.isBlockAutoRedirectsEnabled(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton btn, boolean checked) {
+                        VeloConfig.setBlockAutoRedirectsEnabled(VeloShieldsActivity.this, checked);
                     }
                 }));
 
@@ -165,8 +186,8 @@ public class VeloShieldsActivity extends Activity {
         modeCard.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout modeCol = new LinearLayout(this);
         modeCol.setOrientation(LinearLayout.VERTICAL);
-        modeCol.addView(ChromeTheme.text(this, "Chế độ lọc", 15f, ChromeTheme.textPrimary(this, false), true));
-        modeBadgeTv = ChromeTheme.text(this, "", 12.5f, ChromeTheme.textSecondary(this, false), false);
+        modeCol.addView(VeloTheme.text(this, "Chế độ lọc", 15f, VeloTheme.textPrimary(this, false), true));
+        modeBadgeTv = VeloTheme.text(this, "", 12.5f, VeloTheme.textSecondary(this, false), false);
         modeBadgeTv.setPadding(0, dp(3), 0, 0);
         modeCol.addView(modeBadgeTv);
         modeCard.addView(modeCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -180,29 +201,29 @@ public class VeloShieldsActivity extends Activity {
 
         body.addView(makeSwitchCard("Ẩn hộp thoại xin quyền cookie",
                 "Tự động ẩn biểu ngữ thông báo cookie phiền phức.",
-                VeloConfig.isBraveCookieBlockEnabled(this),
+                VeloConfig.isCookieBlockEnabled(this),
                 new CompoundButton.OnCheckedChangeListener() {
                     @Override
                     public void onCheckedChanged(CompoundButton btn, boolean checked) {
-                        VeloConfig.setBraveCookieBlockEnabled(VeloShieldsActivity.this, checked);
+                        VeloConfig.setCookieBlockEnabled(VeloShieldsActivity.this, checked);
                     }
                 }));
 
         body.addView(makeSwitchCard("Xóa mã theo dõi khỏi liên kết",
                 "Tự cắt bỏ fbclid, gclid, utm_source khi mở trang.",
-                VeloConfig.isBraveCleanUrlsEnabled(this),
+                VeloConfig.isCleanUrlsEnabled(this),
                 new CompoundButton.OnCheckedChangeListener() {
                     @Override
                     public void onCheckedChanged(CompoundButton btn, boolean checked) {
-                        VeloConfig.setBraveCleanUrlsEnabled(VeloShieldsActivity.this, checked);
+                        VeloConfig.setCleanUrlsEnabled(VeloShieldsActivity.this, checked);
                     }
                 }));
 
         LinearLayout listCard = makeCardBox();
         listCard.setOrientation(LinearLayout.VERTICAL);
-        listCard.addView(ChromeTheme.text(this, "Danh sách bộ lọc (Brave + ABPVN)", 15f,
-                ChromeTheme.textPrimary(this, false), true));
-        rulesInfoTv = ChromeTheme.text(this, "", 12.5f, ChromeTheme.textSecondary(this, false), false);
+        listCard.addView(VeloTheme.text(this, "Bộ lọc quảng cáo tiếng Việt (chuẩn + mở rộng)", 15f,
+                VeloTheme.textPrimary(this, false), true));
+        rulesInfoTv = VeloTheme.text(this, "", 12.5f, VeloTheme.textSecondary(this, false), false);
         rulesInfoTv.setPadding(0, dp(4), 0, dp(12));
         listCard.addView(rulesInfoTv);
 
@@ -232,7 +253,7 @@ public class VeloShieldsActivity extends Activity {
         diagBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                BraveShieldsMatcher.DiagnosticReport rep = BraveShieldsEngine.runDiagnostic();
+                ShieldsMatcher.DiagnosticReport rep = ShieldsEngine.runDiagnostic();
                 Toast.makeText(VeloShieldsActivity.this, rep.summary, Toast.LENGTH_LONG).show();
             }
         });
@@ -258,8 +279,8 @@ public class VeloShieldsActivity extends Activity {
         if (TextUtils.isEmpty(activeDomain)) {
             return;
         }
-        boolean siteUp = BraveShieldsEngine.isSiteShieldsEnabled(activeDomain);
-        int siteBlocked = BraveShieldsEngine.getSiteBlockedCount(activeDomain);
+        boolean siteUp = ShieldsEngine.isSiteShieldsEnabled(activeDomain);
+        int siteBlocked = ShieldsEngine.getSiteBlockedCount(activeDomain);
         View card = makeSwitchCard(activeDomain,
                 siteUp ? ("Đang chặn quảng cáo • " + siteBlocked + " mục trên trang này")
                         : "Đã tạm tắt chặn quảng cáo trên trang này",
@@ -267,7 +288,7 @@ public class VeloShieldsActivity extends Activity {
                 new CompoundButton.OnCheckedChangeListener() {
                     @Override
                     public void onCheckedChanged(CompoundButton btn, boolean checked) {
-                        BraveShieldsEngine.setSiteShieldsEnabled(VeloShieldsActivity.this, activeDomain, checked);
+                        ShieldsEngine.setSiteShieldsEnabled(VeloShieldsActivity.this, activeDomain, checked);
                         rebuildActiveSiteCard();
                     }
                 });
@@ -275,27 +296,27 @@ public class VeloShieldsActivity extends Activity {
     }
 
     private void refreshStatsHeader() {
-        long blocked = BraveShieldsEngine.getTotalBlockedCount();
-        long bytes = BraveShieldsEngine.getBytesSaved();
+        long blocked = ShieldsEngine.getTotalBlockedCount();
+        long bytes = ShieldsEngine.getBytesSaved();
         blockedCountTv.setText(String.format(Locale.ROOT, "%,d", Long.valueOf(blocked)));
         savedDataTv.setText("Ước tính tiết kiệm " + formatBytes(bytes) + " dữ liệu mạng");
-        modeBadgeTv.setText(VeloConfig.isBraveAggressive(this) ? "Nghiêm ngặt (chặn tối đa)" : "Tiêu chuẩn (chặn bên thứ ba)");
-        long lastUp = BraveShieldsEngine.getLastUpdateTimeMs(this);
+        modeBadgeTv.setText(VeloConfig.isShieldsAggressive(this) ? "Nghiêm ngặt (chặn tối đa)" : "Tiêu chuẩn (chặn bên thứ ba)");
+        long lastUp = ShieldsEngine.getLastUpdateTimeMs(this);
         String upText = lastUp > 0
                 ? new SimpleDateFormat("HH:mm dd/MM/yyyy", Locale.ROOT).format(new Date(lastUp))
                 : "Bản tích hợp sẵn";
-        rulesInfoTv.setText(BraveShieldsEngine.getLoadedRuleCount() + " quy tắc đang hoạt động • Cập nhật: " + upText);
+        rulesInfoTv.setText(ShieldsEngine.getLoadedRuleCount() + " quy tắc đang hoạt động • Cập nhật: " + upText);
     }
 
     private void showModeSelectorDialog() {
         String[] items = {"Nghiêm ngặt (chặn tối đa)", "Tiêu chuẩn (chặn bên thứ ba)"};
-        int cur = VeloConfig.isBraveAggressive(this) ? 0 : 1;
+        int cur = VeloConfig.isShieldsAggressive(this) ? 0 : 1;
         new AlertDialog.Builder(this)
                 .setTitle("Chế độ lọc quảng cáo")
                 .setSingleChoiceItems(items, cur, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        VeloConfig.setBraveAggressive(VeloShieldsActivity.this, which == 0);
+                        VeloConfig.setShieldsAggressive(VeloShieldsActivity.this, which == 0);
                         refreshStatsHeader();
                         d.dismiss();
                     }
@@ -308,7 +329,7 @@ public class VeloShieldsActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final int count = BraveShieldsEngine.updateListsOnlineSync(VeloShieldsActivity.this);
+                final int count = ShieldsEngine.updateListsOnlineSync(VeloShieldsActivity.this);
                 uiHandler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -330,7 +351,7 @@ public class VeloShieldsActivity extends Activity {
         input.setMinLines(6);
         input.setGravity(Gravity.TOP | Gravity.START);
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        input.setText(BraveShieldsEngine.readCustomRules(this));
+        input.setText(ShieldsEngine.readCustomRules(this));
         int p = dp(14);
         input.setPadding(p, p, p, p);
 
@@ -340,7 +361,7 @@ public class VeloShieldsActivity extends Activity {
                 .setPositiveButton("Lưu", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
-                        BraveShieldsEngine.saveCustomRules(VeloShieldsActivity.this, input.getText().toString());
+                        ShieldsEngine.saveCustomRules(VeloShieldsActivity.this, input.getText().toString());
                         refreshStatsHeader();
                         Toast.makeText(VeloShieldsActivity.this, "Đã lưu quy tắc riêng", Toast.LENGTH_SHORT).show();
                     }
@@ -350,7 +371,7 @@ public class VeloShieldsActivity extends Activity {
     }
 
     private void showDisabledSitesDialog() {
-        Set<String> set = BraveShieldsEngine.getDisabledSites();
+        Set<String> set = ShieldsEngine.getDisabledSites();
         if (set.isEmpty()) {
             Toast.makeText(this, "Không có trang ngoại lệ nào", Toast.LENGTH_SHORT).show();
             return;
@@ -361,7 +382,7 @@ public class VeloShieldsActivity extends Activity {
                 .setItems(arr, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        BraveShieldsEngine.setSiteShieldsEnabled(VeloShieldsActivity.this, arr[which], true);
+                        ShieldsEngine.setSiteShieldsEnabled(VeloShieldsActivity.this, arr[which], true);
                         rebuildActiveSiteCard();
                     }
                 })
@@ -377,8 +398,8 @@ public class VeloShieldsActivity extends Activity {
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.addView(ChromeTheme.text(this, title, 15f, ChromeTheme.textPrimary(this, false), true));
-        TextView s = ChromeTheme.text(this, sub, 12.5f, ChromeTheme.textSecondary(this, false), false);
+        col.addView(VeloTheme.text(this, title, 15f, VeloTheme.textPrimary(this, false), true));
+        TextView s = VeloTheme.text(this, sub, 12.5f, VeloTheme.textSecondary(this, false), false);
         s.setPadding(0, dp(3), dp(8), 0);
         col.addView(s);
         card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -401,19 +422,19 @@ public class VeloShieldsActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         int p = dp(16);
         card.setPadding(p, dp(14), p, dp(14));
-        card.setBackground(ChromeTheme.rounded(this, ChromeTheme.surface(this, false),
-                14f, 1, ChromeTheme.divider(this, false)));
+        card.setBackground(VeloTheme.rounded(this, VeloTheme.surface(this, false),
+                14f, 1, VeloTheme.divider(this, false)));
         return card;
     }
 
     private TextView makeButton(String label, boolean primary) {
-        TextView tv = ChromeTheme.text(this, label, 13.5f,
-                primary ? (dark ? 0xFF041E49 : Color.WHITE) : ChromeTheme.textPrimary(this, false), true);
+        TextView tv = VeloTheme.text(this, label, 13.5f,
+                primary ? (dark ? 0xFF041E49 : Color.WHITE) : VeloTheme.textPrimary(this, false), true);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(14), dp(11), dp(14), dp(11));
-        tv.setBackground(ChromeTheme.rounded(this,
-                primary ? ChromeTheme.accent(this, false) : ChromeTheme.surface(this, false),
-                22f, primary ? 0 : 1, ChromeTheme.divider(this, false)));
+        tv.setBackground(VeloTheme.rounded(this,
+                primary ? VeloTheme.accent(this, false) : VeloTheme.surface(this, false),
+                22f, primary ? 0 : 1, VeloTheme.divider(this, false)));
         return tv;
     }
 
@@ -425,7 +446,7 @@ public class VeloShieldsActivity extends Activity {
     }
 
     private int dp(float v) {
-        return ChromeTheme.dp(this, v);
+        return VeloTheme.dp(this, v);
     }
 
     private static String formatBytes(long bytes) {

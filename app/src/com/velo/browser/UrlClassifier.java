@@ -7,7 +7,7 @@ import java.net.URLEncoder;
 import java.util.Locale;
 
 /**
- * Chrome-style omnibox URL vs search query classifier with HTTPS-First auto-upgrade
+ * Omnibox URL vs search query classifier with HTTPS-First auto-upgrade
  * and local loopback preservation (127.0.0.1 / localhost).
  */
 public final class UrlClassifier {

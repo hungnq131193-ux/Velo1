@@ -107,17 +107,46 @@ public final class VeloVideoSniffer {
                 && (lower.contains("aitags=") || lower.contains("ump=1") || lower.contains("sabr=1"));
     }
 
+    public static String stripProgressiveByteRangeParams(String url) {
+        if (url == null || url.indexOf('?') < 0) {
+            return url;
+        }
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (lower.contains("googlevideo.com/videoplayback")) {
+            return url;
+        }
+        if (!lower.contains("bytestart=") && !lower.contains("byteend=")) {
+            return url;
+        }
+        int qIdx = url.indexOf('?');
+        int hIdx = url.indexOf('#', qIdx);
+        String base = url.substring(0, qIdx);
+        String query = hIdx >= 0 ? url.substring(qIdx + 1, hIdx) : url.substring(qIdx + 1);
+        String frag = hIdx >= 0 ? url.substring(hIdx) : "";
+        StringBuilder kept = new StringBuilder(query.length());
+        for (String pair : query.split("&")) {
+            String pl = pair.toLowerCase(Locale.ROOT);
+            if (pl.startsWith("bytestart=") || pl.startsWith("byteend=")) {
+                continue;
+            }
+            if (kept.length() > 0) kept.append('&');
+            kept.append(pair);
+        }
+        return kept.length() > 0 ? (base + "?" + kept + frag) : (base + frag);
+    }
+
     public synchronized void onResourceRequest(String resourceUrl, String pageUrl) {
         onResourceRequest(resourceUrl, pageUrl, null, null);
     }
 
     public synchronized int onResourceRequest(String resourceUrl, String pageUrl,
                                               String secFetchDest, String acceptHeader) {
-        int prio = classifyMediaUrl(resourceUrl, secFetchDest, acceptHeader);
+        String cleanedUrl = stripProgressiveByteRangeParams(resourceUrl);
+        int prio = classifyMediaUrl(cleanedUrl, secFetchDest, acceptHeader);
         if (prio <= 0) {
             return 0;
         }
-        storeRecord(resourceUrl, pageUrl, prio);
+        storeRecord(cleanedUrl, pageUrl, prio);
         return prio;
     }
 
@@ -261,7 +290,7 @@ public final class VeloVideoSniffer {
     }
 
     static String normalizePageKey(String pageUrl) {
-        String clean = BraveShieldsMatcher.cleanTrackingUrl(stripHash(pageUrl));
+        String clean = ShieldsMatcher.cleanTrackingUrl(stripHash(pageUrl));
         while (clean.length() > 8 && clean.endsWith("/")) {
             clean = clean.substring(0, clean.length() - 1);
         }

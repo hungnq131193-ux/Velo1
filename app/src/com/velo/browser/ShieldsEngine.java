@@ -21,11 +21,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Brave Shields runtime controller loading bundled + live + custom rulesets.
+ * Velo Shields runtime controller loading bundled + live + custom rulesets.
  */
-public final class BraveShieldsEngine {
+public final class ShieldsEngine {
 
-    private static final String TAG = "BraveShields";
+    private static final String TAG = "VeloShields";
     private static final String PREFS_STATS = "velo_shields_stats";
     private static final String KEY_TOTAL_BLOCKED = "total_blocked";
     private static final String KEY_BYTES_SAVED = "bytes_saved";
@@ -33,24 +33,27 @@ public final class BraveShieldsEngine {
     private static final String KEY_LAST_UPDATE_MS = "last_update_ms";
     private static final String KEY_LAST_SYNCED_VCODE = "last_synced_vcode";
 
-    /** Epoch timestamp of the pre-updated Brave + ABPVN + AdServer ruleset bundled in assets. */
-    public static final long BUNDLED_RULES_TIMESTAMP_MS = 1796867562859L;
+    /** Epoch timestamp of the pre-updated standard filter ruleset bundled in assets. */
+    public static final long BUNDLED_RULES_TIMESTAMP_MS = 1796883956963L;
     private static final long AUTO_SYNC_INTERVAL_MS = 7L * 24L * 3600L * 1000L;
 
-    private static final String ASSET_RULES = "brave_shields_rules.txt";
-    private static final String LIVE_RULES_FILE = "brave_shields_live.txt";
-    private static final String CUSTOM_RULES_FILE = "brave_custom_rules.txt";
+    private static final String ASSET_RULES = "shields_rules.txt";
+    private static final String LIVE_RULES_FILE = "filters_live.txt";
+    private static final String LEGACY_LIVE_RULES_FILE = "adguard_shields_live.txt";
+    private static final String CUSTOM_RULES_FILE = "custom_rules.txt";
 
-    public static final String[] BRAVE_UPDATE_URLS = {
-            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-specific.txt",
-            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-android-specific.txt",
-            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-unbreak.txt",
-            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/filters-mirror.txt",
+    /** Live-updated filter lists, (Vietnamese standard + custom lists, EasyList family, ABPVN, NoCoin). */
+    public static final String[] FILTER_UPDATE_URLS = {
+            "https://coccoc.com/adblock/coccoc_standard.txt",
+            "https://browser.coccoc.com/js/android_abp_custom_rules_premium.txt",
+            "https://easylist-downloads.adblockplus.org/easylist.txt",
+            "https://easylist-downloads.adblockplus.org/abp-filters-anti-cv.txt",
+            "https://easylist-downloads.adblockplus.org/antiadblockfilters.txt",
             "https://easylist-downloads.adblockplus.org/abpvn.txt",
-            "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext"
+            "https://raw.githubusercontent.com/hoshsadiq/adblock-nocoin-list/master/nocoin.txt"
     };
 
-    private static final BraveShieldsMatcher MATCHER = new BraveShieldsMatcher();
+    private static final ShieldsMatcher MATCHER = new ShieldsMatcher();
     private static final AtomicBoolean INITIALIZED = new AtomicBoolean(false);
     private static final java.util.concurrent.CountDownLatch INIT_LATCH = new java.util.concurrent.CountDownLatch(1);
     private static final AtomicLong TOTAL_BLOCKED = new AtomicLong(0);
@@ -65,7 +68,7 @@ public final class BraveShieldsEngine {
     private static volatile String lastActivePageUrl = "";
     private static volatile boolean incognitoProcess = false;
 
-    private BraveShieldsEngine() {
+    private ShieldsEngine() {
     }
 
     public static void setIncognitoProcess(boolean incognito) {
@@ -102,17 +105,67 @@ public final class BraveShieldsEngine {
         loader.start();
     }
 
+    /** How long a network request may wait for the filter list on a cold start (WebView I/O thread only). */
+    private static final long REQUEST_WAIT_FOR_RULES_MS = 10_000L;
+
     private static void ensureInitialized() {
+        boolean onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper();
+        // UI thread never blocks (ANR risk); WebView network threads wait so the first page after
+        // launch is filtered too, instead of slipping through while ~90k rules are still loading.
+        ensureInitialized(onMain ? 0L : REQUEST_WAIT_FOR_RULES_MS);
+    }
+
+    private static void ensureInitialized(long waitMs) {
         if (!INITIALIZED.get() && appContext != null) {
             init(appContext);
         }
-        if (INIT_LATCH.getCount() > 0L) {
+        if (waitMs > 0L && INIT_LATCH.getCount() > 0L) {
             try {
-                INIT_LATCH.await(1500L, java.util.concurrent.TimeUnit.MILLISECONDS);
+                INIT_LATCH.await(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    /**
+     * Builds up to 1.0.7 stored the live and custom rule files under older, prefixed names
+     * ("<prefix>_shields_live.txt", "<prefix>_custom_rules.txt"). Move them to the current names once
+     * so user-added rules survive the update.
+     */
+    static void migrateLegacyRuleFiles(File dir) {
+        File[] files = dir == null ? null : dir.listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File f : files) {
+            String target = legacyRuleFileTarget(f.getName());
+            if (target == null) {
+                continue;
+            }
+            File dst = new File(dir, target);
+            if (!dst.exists() && !f.renameTo(dst)) {
+                VeloLog.w(TAG, "Could not migrate rule file " + f.getName(), null);
+            }
+        }
+    }
+
+    /** Current file name for a legacy rule file name, or null when the name is not a legacy one. */
+    static String legacyRuleFileTarget(String name) {
+        if (name == null || name.equals(LEGACY_LIVE_RULES_FILE)) {
+            return null;
+        }
+        if (name.endsWith("_shields_live.txt")) {
+            return LIVE_RULES_FILE;
+        }
+        if (name.endsWith("_" + CUSTOM_RULES_FILE)) {
+            return CUSTOM_RULES_FILE;
+        }
+        return null;
+    }
+
+    public static boolean areRulesLoaded() {
+        return INIT_LATCH.getCount() == 0L;
     }
 
     public static synchronized void reloadRulesSync(Context ctx) {
@@ -121,13 +174,21 @@ public final class BraveShieldsEngine {
         }
         long t0 = System.currentTimeMillis();
         try {
-            try (InputStream assetIn = ctx.getAssets().open(ASSET_RULES)) {
-                MATCHER.loadRulesFromStream(assetIn, true);
+            // Drop the retired AdGuard live ruleset once so the bundled ruleset takes over.
+            File legacyLive = new File(ctx.getFilesDir(), LEGACY_LIVE_RULES_FILE);
+            if (legacyLive.isFile()) {
+                // noinspection ResultOfMethodCallIgnored
+                legacyLive.delete();
             }
+            migrateLegacyRuleFiles(ctx.getFilesDir());
             File liveFile = new File(ctx.getFilesDir(), LIVE_RULES_FILE);
-            if (liveFile.isFile() && liveFile.length() > 0) {
+            if (liveFile.isFile() && liveFile.length() > 100_000L) {
                 try (InputStream liveIn = new FileInputStream(liveFile)) {
-                    MATCHER.loadRulesFromStream(liveIn, false);
+                    MATCHER.loadRulesFromStream(liveIn, true);
+                }
+            } else {
+                try (InputStream assetIn = ctx.getAssets().open(ASSET_RULES)) {
+                    MATCHER.loadRulesFromStream(assetIn, true);
                 }
             }
             File customFile = new File(ctx.getFilesDir(), CUSTOM_RULES_FILE);
@@ -136,24 +197,24 @@ public final class BraveShieldsEngine {
                     MATCHER.loadRulesFromStream(custIn, false);
                 }
             }
-            VeloLog.i(TAG, "Loaded " + MATCHER.getRuleCount() + " rules in " + (System.currentTimeMillis() - t0) + "ms");
+            VeloLog.i(TAG, "Loaded " + MATCHER.getRuleCount() + " filter rules in " + (System.currentTimeMillis() - t0) + "ms");
             cachedLastCssUrl = "";
             cachedLastCssB64 = "";
         } catch (IOException e) {
-            VeloLog.e(TAG, "Error loading Brave Shields rules", e);
+            VeloLog.e(TAG, "Error loading Shields rules", e);
         }
     }
 
     public static boolean isShieldsActiveForPage(String pageUrl) {
         Context ctx = appContext;
-        if (ctx != null && !VeloConfig.isBraveShieldsEnabled(ctx)) {
+        if (ctx != null && !VeloConfig.isShieldsEnabled(ctx)) {
             return false;
         }
         ensureInitialized();
         return MATCHER.isSiteShieldsEnabled(pageUrl);
     }
 
-    public static BraveShieldsMatcher.DiagnosticReport runDiagnostic() {
+    public static ShieldsMatcher.DiagnosticReport runDiagnostic() {
         ensureInitialized();
         return MATCHER.runSelfDiagnostic();
     }
@@ -174,32 +235,46 @@ public final class BraveShieldsEngine {
             if (!incognitoProcess && (reqUrl.startsWith("http://") || reqUrl.startsWith("https://"))) {
                 lastActivePageUrl = reqUrl;
             }
-        } else if (effectivePage == null || effectivePage.isEmpty() || effectivePage.startsWith("velo://")) {
-            java.util.Map<String, String> hdrs = req.getRequestHeaders();
-            if (hdrs != null) {
-                String ref = hdrs.get("Referer");
-                if (ref != null && !ref.isEmpty()) {
-                    effectivePage = ref;
+        }
+        String secFetchDest = null;
+        String accept = null;
+        java.util.Map<String, String> hdrs = req.getRequestHeaders();
+        if (hdrs != null) {
+            for (java.util.Map.Entry<String, String> e : hdrs.entrySet()) {
+                String k = e.getKey();
+                if ("Sec-Fetch-Dest".equalsIgnoreCase(k)) {
+                    secFetchDest = e.getValue();
+                } else if ("Accept".equalsIgnoreCase(k)) {
+                    accept = e.getValue();
+                } else if ("Referer".equalsIgnoreCase(k)
+                        && (effectivePage == null || effectivePage.isEmpty() || effectivePage.startsWith("velo://"))) {
+                    effectivePage = e.getValue();
                 }
             }
         }
-        return evaluateBlock(reqUrl, effectivePage, isMainFrame, false);
+        int resType = ShieldsMatcher.inferResourceType(reqUrl, isMainFrame, secFetchDest, accept);
+        return evaluateBlock(reqUrl, effectivePage, isMainFrame, false, resType);
     }
 
     public static boolean shouldBlockPopup(String url, String pageUrl) {
-        return evaluateBlock(url, pageUrl, false, true);
+        return evaluateBlock(url, pageUrl, false, true, ShieldsMatcher.TYPE_DOCUMENT);
     }
 
-    private static boolean evaluateBlock(String url, String pageUrl, boolean isMainFrame, boolean isPopup) {
+    public static void recordExternalBlock(String pageUrl) {
+        recordBlocked(pageUrl);
+    }
+
+    private static boolean evaluateBlock(String url, String pageUrl, boolean isMainFrame,
+                                         boolean isPopup, int resourceType) {
         Context ctx = appContext;
-        if (ctx != null && !VeloConfig.isBraveShieldsEnabled(ctx)) {
+        if (ctx != null && !VeloConfig.isShieldsEnabled(ctx)) {
             return false;
         }
         ensureInitialized();
-        boolean aggressive = ctx == null || VeloConfig.isBraveAggressive(ctx);
+        boolean aggressive = ctx == null || VeloConfig.isShieldsAggressive(ctx);
         boolean blocked = isPopup
                 ? MATCHER.shouldBlockPopup(url, pageUrl, aggressive)
-                : MATCHER.shouldBlock(url, pageUrl, isMainFrame, aggressive);
+                : MATCHER.shouldBlock(url, pageUrl, isMainFrame, aggressive, resourceType);
         if (blocked) {
             recordBlocked(pageUrl);
         }
@@ -208,12 +283,12 @@ public final class BraveShieldsEngine {
 
     public static String getCosmeticCssBase64(String pageUrl) {
         Context ctx = appContext;
-        if (ctx != null && !VeloConfig.isBraveShieldsEnabled(ctx)) {
+        if (ctx != null && !VeloConfig.isShieldsEnabled(ctx)) {
             return "";
         }
         ensureInitialized();
-        boolean cookieBlock = ctx == null || VeloConfig.isBraveCookieBlockEnabled(ctx);
-        String host = BraveShieldsMatcher.extractHost(pageUrl);
+        boolean cookieBlock = ctx == null || VeloConfig.isCookieBlockEnabled(ctx);
+        String host = ShieldsMatcher.extractHost(pageUrl);
         if (host.isEmpty()) {
             return "";
         }
@@ -267,20 +342,20 @@ public final class BraveShieldsEngine {
 
     public static String getCosmeticCss(String pageUrl) {
         Context ctx = appContext;
-        if (ctx != null && !VeloConfig.isBraveShieldsEnabled(ctx)) {
+        if (ctx != null && !VeloConfig.isShieldsEnabled(ctx)) {
             return "";
         }
         ensureInitialized();
-        boolean cookieBlock = ctx == null || VeloConfig.isBraveCookieBlockEnabled(ctx);
+        boolean cookieBlock = ctx == null || VeloConfig.isCookieBlockEnabled(ctx);
         return MATCHER.buildCosmeticCss(pageUrl, cookieBlock);
     }
 
     private static void recordBlocked(String pageUrl) {
         long total = TOTAL_BLOCKED.incrementAndGet();
         long saved = BYTES_SAVED.addAndGet(14_500L);
-        String host = BraveShieldsMatcher.extractHost(pageUrl);
+        String host = ShieldsMatcher.extractHost(pageUrl);
         if (!host.isEmpty()) {
-            String base = BraveShieldsMatcher.registrableDomain(host);
+            String base = ShieldsMatcher.registrableDomain(host);
             Integer prev = SITE_BLOCKED_COUNTS.get(base);
             SITE_BLOCKED_COUNTS.put(base, Integer.valueOf((prev != null ? prev.intValue() : 0) + 1));
         }
@@ -306,8 +381,8 @@ public final class BraveShieldsEngine {
     }
 
     public static String getLastActiveDomain() {
-        String host = BraveShieldsMatcher.extractHost(lastActivePageUrl);
-        return host.isEmpty() ? "" : BraveShieldsMatcher.registrableDomain(host);
+        String host = ShieldsMatcher.extractHost(lastActivePageUrl);
+        return host.isEmpty() ? "" : ShieldsMatcher.registrableDomain(host);
     }
 
     public static void setLastActivePageUrl(String url) {
@@ -320,11 +395,11 @@ public final class BraveShieldsEngine {
         if (domainOrUrl == null || domainOrUrl.isEmpty()) {
             return 0;
         }
-        String host = BraveShieldsMatcher.extractHost(domainOrUrl);
+        String host = ShieldsMatcher.extractHost(domainOrUrl);
         if (host.isEmpty()) {
             return 0;
         }
-        Integer c = SITE_BLOCKED_COUNTS.get(BraveShieldsMatcher.registrableDomain(host));
+        Integer c = SITE_BLOCKED_COUNTS.get(ShieldsMatcher.registrableDomain(host));
         return c != null ? c.intValue() : 0;
     }
 
@@ -416,10 +491,10 @@ public final class BraveShieldsEngine {
     }
 
     private static void autoSyncOnInstallIfNeeded(Context ctx) {
-        if (ctx == null || incognitoProcess || !VeloConfig.isBraveShieldsEnabled(ctx)) {
+        if (ctx == null || incognitoProcess || !VeloConfig.isShieldsEnabled(ctx)) {
             return;
         }
-        int curVCode = 10006;
+        int curVCode = 10008;
         try {
             curVCode = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionCode;
         } catch (RuntimeException | android.content.pm.PackageManager.NameNotFoundException e) {
@@ -448,19 +523,19 @@ public final class BraveShieldsEngine {
         }
         StringBuilder combined = new StringBuilder(262144);
         int fetchedSources = 0;
-        for (String urlStr : BRAVE_UPDATE_URLS) {
+        for (String urlStr : FILTER_UPDATE_URLS) {
             HttpURLConnection conn = null;
             try {
                 conn = (HttpURLConnection) new URL(urlStr).openConnection();
                 conn.setConnectTimeout(7000);
                 conn.setReadTimeout(10000);
-                conn.setRequestProperty("User-Agent", "Velo/1.0.6 Android");
+                conn.setRequestProperty("User-Agent", "Velo/1.0.8 Android");
                 if (conn.getResponseCode() == 200) {
                     try (InputStream in = new BufferedInputStream(conn.getInputStream(), 16384)) {
                         ByteArrayOutputStream baos = new ByteArrayOutputStream();
                         byte[] buf = new byte[4096];
                         int r;
-                        while ((r = in.read(buf)) != -1 && baos.size() < 1_500_000) {
+                        while ((r = in.read(buf)) != -1 && baos.size() < 3_500_000) {
                             baos.write(buf, 0, r);
                         }
                         combined.append(new String(baos.toByteArray(), StandardCharsets.UTF_8)).append('\n');

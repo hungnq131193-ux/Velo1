@@ -3,7 +3,7 @@ package com.velo.browser;
 /**
  * Orientation state machine & Fit/Fill/Stretch aspect-ratio layout math for Cinema Player.
  */
-public final class CocCocVideoMath {
+public final class VideoFitMath {
 
     public static final int ORIENTATION_LANDSCAPE = 0;
     public static final int ORIENTATION_PORTRAIT = 1;
@@ -13,7 +13,7 @@ public final class CocCocVideoMath {
     public static final int MODE_FILL = 1;
     public static final int MODE_STRETCH = 2;
 
-    private CocCocVideoMath() {
+    private VideoFitMath() {
     }
 
     public static int initialOrientation() {

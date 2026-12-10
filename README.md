@@ -1,19 +1,18 @@
-# Velo Browser (`com.velo.browser`) — v1.0.6
+# Velo Browser (`com.velo.browser`) — v1.0.8
 
-Trình duyệt Android thuần nguyên bản siêu nhẹ (~0.28 MB, khởi động tức thì, tối ưu tiết kiệm pin tối đa, độc lập 100% không dựa trên Via hay thư viện theo dõi bên thứ ba):
+Trình duyệt Android thuần nguyên bản siêu nhẹ (< 2 MB, khởi động tức thì, lướt web mượt mà, tiết kiệm pin tối đa và không chứa thư viện theo dõi bên thứ ba):
 
-1. **Giao diện chuẩn Chrome Android (Material 3 Neutral) & Pull-to-Refresh:**
-   - Thanh công cụ trên cùng chuẩn Chrome: Nút Trang chủ, viên thuốc địa chỉ Omnibox HTTPS-first có gợi ý tìm kiếm trực tiếp, ô vuông đếm tab `[1]`, menu `⋮` góc trên phải và vuốt xuống để làm mới trang (`ChromeSwipeRefreshLayout`).
-   - Trang Tab Mới Native 0ms với lưới lối tắt 4×2 thêm/sửa/xóa trực tiếp.
-   - Trình quản lý **Tệp đã tải xuống** toàn màn hình hiển thị % tiến trình trực tiếp, mở tệp ngay khi chạm và hỗ trợ tải ghép luồng video MP4/HLS (`AES-128` / `fMP4`).
+1. **Giao diện Material 3 gọn nhẹ, Thanh công cụ Cuối trang (Địa chỉ ở trên) & Sao chép liên kết 1 chạm:**
+   - Tuỳ chọn giữ thanh địa chỉ ở đầu trang và đưa thanh công cụ điều hướng 5 nút (**Quay lại, Tiến tới, Trang chủ, Chuyển tab, Menu**) xuống **dưới cuối trang** để thao tác một tay dễ dàng.
+   - Chạm vào thanh địa chỉ hiển thị ngay nút **Sao chép liên kết**, **Chia sẻ** và **Sửa địa chỉ** cùng gợi ý tìm kiếm thông minh, kết hợp vuốt xuống để làm mới trang.
+   - Đăng nhập / đăng xuất **Tài khoản Google & Đồng bộ 2 chiều qua Google Drive** giúp đồng bộ lịch sử tìm kiếm, lịch sử duyệt web và dấu trang liền mạch khi đổi điện thoại mới.
    - Lưới thẻ chuyển tab 2 cột có ảnh xem trước trực tiếp, tự ngủ đông tab nền cũ tiết kiệm RAM/pin & **Tab Ẩn danh cô lập cookie/dữ liệu trên tiến trình riêng (`:incognito`)**.
-2. **Hình trong hình (PiP) chỉ bật khi Video Toàn màn hình:**
-   - Khi đang lướt trang web thường, thoát ra màn hình chính tuyệt đối không thu nhỏ trang web vào PiP.
-   - Chỉ khi video đang ở chế độ toàn màn hình (HTML5 Fullscreen hoặc trình phát Cinema), thoát ra màn hình chính mới tự động bật PiP 100% khung hình video sạch kèm 3 nút điều khiển Phát/Tạm dừng, Lùi 10s, Tới 10s.
-3. **Chặn quảng cáo (>10.000 quy tắc cập nhật sẵn), DNS DoH chỉ chạy khi mở app & Cập nhật OTA GitHub:**
-   - Cập nhật sẵn hơn `10.000` quy tắc chặn quảng cáo, popunder & trình theo dõi (Brave + ABPVN + Peter Lowe) ngay khi cài đặt kèm tự động đồng bộ ngầm.
-   - DNS bảo mật DoH (RFC 8484) chỉ kích hoạt khi mở ứng dụng và tự ngắt hoàn toàn khi thoát ra nền, tiết kiệm pin tối đa.
-   - Cập nhật OTA trực tiếp từ GitHub Releases ngay trong mục Cài đặt.
+2. **Tăng tốc tải video 4 luồng (YouTube / MP4 / HLS), Vuốt tua mọi trang web & Phát liên tục khi vuốt ra màn hình chính:**
+   - Tải nhanh đa luồng 4 kết nối song song cho **YouTube** (HD 1080p, 720p, 360p, M4A), video MP4 trực tiếp và HLS (`AES-128` / `fMP4`) kèm **thông báo tiến trình `%` & tốc độ `MB/s` trên thanh thông báo Android**.
+   - Vuốt ngang tua nhanh video mượt mà trên mọi trang web (HTML5, Shadow DOM, trình phát nhúng `<iframe>` và trình phát toàn màn hình); giữ video phát liên tục không bị ngắt khi vuốt cử chỉ ra màn hình chính (PiP toàn màn hình & phát nền).
+3. **Chặn quảng cáo mở rộng (~104.000 quy tắc), Chặn Popup / Trang tự nhảy & DNS DoH:**
+   - Tích hợp sẵn bộ lọc quảng cáo chuẩn mở rộng (danh sách chuẩn, bộ lọc tùy chỉnh, EasyList + EasyList tiếng Việt, chống chặn quảng cáo ngược & đào coin) tự cập nhật trực tiếp từ nguồn chính thức, kèm 2 công tắc chuyên dụng **Chặn cửa sổ bật lên (Popup)** và **Chặn trang tự nhảy sang web/ứng dụng khác**; chặn cả yêu cầu đi qua Service Worker của trang.
+   - DNS bảo mật DoH (RFC 8484) chỉ kích hoạt khi mở ứng dụng và tự ngắt hoàn toàn khi thoát ra nền, cùng tính năng cập nhật OTA trực tiếp từ GitHub Releases.
 
 ## Build & Kiểm định cục bộ
 

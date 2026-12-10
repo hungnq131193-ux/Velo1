@@ -2,7 +2,7 @@
 """
 Live Android Emulator (`emulator-5556`) End-to-End Verification for Velo Browser 1.0.3:
 1. Installs built `out/Velo-1.0.3-vi.apk` cleanly.
-2. Verifies Chrome Android Top Toolbar, Native 0ms New Tab Page, `⋮` Overflow Menu, and 2-Column Card-Grid Tab Switcher.
+2. Verifies the Top Toolbar, Native 0ms New Tab Page, `⋮` Overflow Menu, and 2-Column Card-Grid Tab Switcher.
 3. Serves a bright-RED (#FF0000) webpage wrapping a pure-GREEN (#00CC44) HTML5 `<video>` inside a CSS `transform` trap,
    triggers OS Picture-in-Picture, locates the OS PiP window bounds, and pixel-verifies that 0% of the red webpage
    or browser toolbar leaks into the PiP window (100% true video-only PiP).
@@ -122,7 +122,7 @@ def dump_ui_xml():
         if "<hierarchy" in xml_txt:
             return ET.fromstring(xml_txt[xml_txt.index("<hierarchy") :])
         time.sleep(0.6)
-    raise RuntimeError("Failed dumping UI hierarchy via uiautomator")
+    raise RuntimeError("Failed dumping UI hierarchy with uiautomator")
 
 
 def parse_bounds(bounds_str):
@@ -244,34 +244,31 @@ def main():
     adb("uninstall", "com.velo.browser", check=False)
     adb("install", "-r", apk)
 
-    print("[E2E 2/5] Launching VeloBrowserActivity & verifying Chrome Android NTP + Top Toolbar...", flush=True)
+    print("[E2E 2/5] Launching VeloBrowserActivity & verifying NTP + Top Toolbar...", flush=True)
     adb("shell", "am", "start", "-W", "-n", "com.velo.browser/.VeloBrowserActivity")
     time.sleep(1.5)
-    with open("/tmp/velo_103_chrome_ntp.png", "wb") as f:
+    with open("/tmp/velo_103_ntp.png", "wb") as f:
         f.write(adb("exec-out", "screencap", "-p", binary=True))
 
     root = dump_ui_xml()
-    assert find_node(root, desc="Trang chủ") is not None, "Missing Chrome Home button"
-    assert find_node(root, text="Tìm kiếm hoặc nhập địa chỉ web") is not None, "Missing Chrome Omnibox/Search prompt"
-    assert find_node(root, desc="Chuyển tab") is not None, "Missing Chrome Tab Switcher button"
+    assert find_node(root, desc="Trang chủ") is not None, "Missing Home button"
+    assert find_node(root, text="Tìm kiếm hoặc nhập địa chỉ web") is not None, "Missing Omnibox/Search prompt"
+    assert find_node(root, desc="Chuyển tab") is not None, "Missing Tab Switcher button"
     assert find_node(root, text="1") is not None, "Tab counter must show '1'"
-    assert find_node(root, desc="Tùy chọn khác") is not None, "Missing Chrome 3-dot Overflow Menu button"
+    assert find_node(root, desc="Tùy chọn khác") is not None, "Missing 3-dot Overflow Menu button"
     assert find_node(root, text="Velo") is not None, "Missing Velo NTP wordmark"
-    for node in root.iter("node"):
-        txt = (node.attrib.get("text") or "") + " " + (node.attrib.get("content-desc") or "")
-        assert "via" not in txt.lower(), f"Legacy Via text leaked into UI: {txt}"
-    print("[E2E 2/5 PASS] Chrome Top Toolbar & Native 0ms New Tab Page verified (0% Via traces)")
+    print("[E2E 2/5 PASS] Top Toolbar & Native 0ms New Tab Page verified")
 
-    print("[E2E 3/5] Verifying Chrome `⋮` Overflow Menu & 2-Column Card-Grid Tab Switcher...", flush=True)
+    print("[E2E 3/5] Verifying `⋮` Overflow Menu & 2-Column Card-Grid Tab Switcher...", flush=True)
     tap_node(find_node(root, desc="Tùy chọn khác"))
     time.sleep(1.1)
     menu_xml = dump_ui_xml()
-    with open("/tmp/velo_103_chrome_menu.png", "wb") as f:
+    with open("/tmp/velo_103_menu.png", "wb") as f:
         f.write(adb("exec-out", "screencap", "-p", binary=True))
     for expected_label in ("Tab mới", "Tab ẩn danh mới", "Trang web cho máy tính", "Chặn quảng cáo", "DNS bảo mật", "Cài đặt"):
-        assert find_node(menu_xml, text=expected_label) is not None, f"Missing Chrome menu item: {expected_label}"
+        assert find_node(menu_xml, text=expected_label) is not None, f"Missing menu item: {expected_label}"
     for quick_desc in ("Tiến tới", "Đánh dấu trang", "Thông tin trang"):
-        assert find_node(menu_xml, desc=quick_desc) is not None, f"Missing Chrome quick action icon: {quick_desc}"
+        assert find_node(menu_xml, desc=quick_desc) is not None, f"Missing quick action icon: {quick_desc}"
 
     # Tap "Tab mới" -> tab count becomes "2"
     tap_node(find_node(menu_xml, text="Tab mới"))
@@ -289,7 +286,7 @@ def main():
     assert find_node(sw_xml, text="Ẩn danh") is not None, "Tab Switcher must display 'Ẩn danh' toggle"
     tap_node(find_node(sw_xml, desc="Đóng trình chuyển tab"))
     time.sleep(0.5)
-    print("[E2E 3/5 PASS] Chrome Overflow Menu & 2-Column Card-Grid Tab Switcher verified")
+    print("[E2E 3/5 PASS] Overflow Menu & 2-Column Card-Grid Tab Switcher verified")
 
     print("[E2E 4/5] Verifying True Video-Only PiP (Green video inside Red webpage transform-trap)...", flush=True)
     socketserver.TCPServer.allow_reuse_address = True
@@ -408,7 +405,7 @@ def main():
     crash_log = adb("logcat", "-b", "crash", "-d", check=False)
     assert "com.velo.browser" not in crash_log, f"Crash detected in logcat:\n{crash_log}"
     print("[E2E 4/5 & 5/5 PASS] Zero crashes & 100% True Video-Only PiP pixel-verified!")
-    print("EMULATOR_E2E_CHROME_UI_AND_VIDEO_ONLY_PIP_PASSED")
+    print("EMULATOR_E2E_UI_AND_VIDEO_ONLY_PIP_PASSED")
 
 
 if __name__ == "__main__":

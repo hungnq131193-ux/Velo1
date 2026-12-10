@@ -27,7 +27,7 @@ public final class VeloIncognitoActivity extends VeloBrowserActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        BraveShieldsEngine.setIncognitoProcess(true);
+        ShieldsEngine.setIncognitoProcess(true);
         if (shouldScrubProcessWebStorage(Build.VERSION.SDK_INT) && SUFFIX_APPLIED.compareAndSet(false, true)) {
             try {
                 WebView.setDataDirectorySuffix("velo_incognito");

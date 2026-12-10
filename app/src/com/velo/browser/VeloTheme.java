@@ -12,12 +12,12 @@ import android.util.TypedValue;
 import android.widget.TextView;
 
 /**
- * Authentic Chrome Android Material 3 Neutral design tokens (Light, Dark, Incognito).
+ * Material 3 Neutral design tokens (Light, Dark, Incognito).
  * Pure system sans-serif typography, clean flat neutral surfaces, zero decorative AI clutter.
  */
-public final class ChromeTheme {
+public final class VeloTheme {
 
-    // Light tokens (Chrome Android M3)
+    // Light tokens (M3)
     public static final int LIGHT_BG = 0xFFFFFFFF;
     public static final int LIGHT_TOOLBAR = 0xFFFFFFFF;
     public static final int LIGHT_OMNIBOX = 0xFFF1F3F4;
@@ -29,7 +29,7 @@ public final class ChromeTheme {
     public static final int LIGHT_ACCENT = 0xFF0B57D0;
     public static final int LIGHT_ACCENT_SOFT = 0xFFD3E3FD;
 
-    // Dark tokens (Chrome Android M3 Dark)
+    // Dark tokens (M3 Dark)
     public static final int DARK_BG = 0xFF1F1F1F;
     public static final int DARK_TOOLBAR = 0xFF1F1F1F;
     public static final int DARK_OMNIBOX = 0xFF303134;
@@ -41,7 +41,7 @@ public final class ChromeTheme {
     public static final int DARK_ACCENT = 0xFFA8C7FA;
     public static final int DARK_ACCENT_SOFT = 0xFF0842A0;
 
-    // Incognito tokens (Chrome Android Incognito)
+    // Incognito tokens (Incognito)
     public static final int INCOGNITO_BG = 0xFF202124;
     public static final int INCOGNITO_TOOLBAR = 0xFF35363A;
     public static final int INCOGNITO_OMNIBOX = 0xFF202124;
@@ -52,11 +52,26 @@ public final class ChromeTheme {
     private static volatile Typeface cachedRegular;
     private static volatile Typeface cachedMedium;
 
-    private ChromeTheme() {
+    private VeloTheme() {
     }
 
     public static void setThemeMode(int mode) {
         forcedThemeMode = mode;
+    }
+
+    /**
+     * Sets status + navigation bar colours and picks dark icons on light backgrounds, so the
+     * system bar icons never disappear (white-on-white) in light mode.
+     */
+    public static void applySystemBars(android.view.Window w, int statusColor, int navColor, boolean darkTheme) {
+        if (w == null) {
+            return;
+        }
+        w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        w.setStatusBarColor(statusColor);
+        w.setNavigationBarColor(navColor);
+        w.getDecorView().setSystemUiVisibility(
+                VeloBrowserActivity.computeBrowserSystemUiFlags(darkTheme, android.os.Build.VERSION.SDK_INT));
     }
 
     public static boolean isDark(Context ctx, boolean incognito) {

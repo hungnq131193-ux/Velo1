@@ -18,11 +18,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Chrome-grade 24dp vector icon engine backed by {@link SvgPathParser} (including elliptical arcs A/a).
+ * 24dp vector icon engine backed by {@link SvgPathParser} (including elliptical arcs A/a).
  */
 public final class VeloIcons {
 
-    // Chrome navigation & toolbar
+    // Navigation & toolbar
     public static final String MORE_VERT = "M12 5.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6zM12 10.7a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6zM12 16.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z";
     public static final String MENU = "M4 7.2H19.2M4 12H15.4M4 16.8H19.2";
     public static final String BACK = "M19 12H5.6M11.6 6L5.6 12l6 6";
@@ -37,7 +37,7 @@ public final class VeloIcons {
     public static final String CHEVRON_DOWN = "M6 9.5l6 6 6-6";
     public static final String REFRESH = "M19.4 10.4A7.6 7.6 0 1 0 17.6 17M19.4 5.2v5.2h-5.2";
 
-    // Privacy, media & Chrome menu glyphs
+    // Privacy, media & menu glyphs
     public static final String SHIELD = "M12 3.2l7 2.5v5.5c0 4.5-3.2 7.7-7 9.6-3.8-1.9-7-5.1-7-9.6V5.7zM8.8 11.6l2.3 2.3 4.2-4.6";
     public static final String PLAY = "M8.6 5.6L18.8 12 8.6 18.4z";
     public static final String PAUSE = "M8.8 5.4v13.2M15.2 5.4v13.2";
@@ -73,6 +73,8 @@ public final class VeloIcons {
     public static final String FULLSCREEN = VeloVideoGlyphs.FULLSCREEN;
     public static final String ROTATE = VeloVideoGlyphs.ROTATE;
     public static final String EXTERNAL = VeloVideoGlyphs.EXTERNAL;
+    public static final String EDIT = "M16.2 3.8l4 4L7.8 20.2H3.8v-4zM13.6 6.4l4 4";
+    public static final String USER = "M12 4.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2zM4.8 19.6c0-3.3 3.2-5.8 7.2-5.8s7.2 2.5 7.2 5.8";
 
     private VeloIcons() {
     }
@@ -127,6 +129,8 @@ public final class VeloIcons {
         m.put("FULLSCREEN", FULLSCREEN);
         m.put("ROTATE", ROTATE);
         m.put("EXTERNAL", EXTERNAL);
+        m.put("EDIT", EDIT);
+        m.put("USER", USER);
         return Collections.unmodifiableMap(m);
     }
 

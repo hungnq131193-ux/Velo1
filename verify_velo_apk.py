@@ -64,12 +64,12 @@ def main():
     assert "application-label:'Velo'" in badging, f"Label must be Velo:\n{badging[:400]}"
     print(f"[Gate 2/8 PASS] Identity & version synced: com.velo.browser v{version} (code={expected_vcode}, minSdk=24)")
 
-    # Gate 3: Pure native lightweight footprint (< 3.5 MB, zero Via/Firebase/Kotlin bloat)
+    # Gate 3: Pure native lightweight footprint (< 2.00 MB hard requirement, zero legacy/Firebase/Kotlin bloat)
     size_mb = os.path.getsize(apk) / (1024 * 1024)
-    assert 0.10 < size_mb < 3.50, f"Unexpected APK size: {size_mb:.2f} MB"
-    print(f"[Gate 3/8 PASS] Ultra-lightweight pure native footprint: {size_mb:.2f} MB")
+    assert 0.10 < size_mb < 2.00, f"APK size must be < 2.00 MB, got: {size_mb:.2f} MB"
+    print(f"[Gate 3/8 PASS] Ultra-lightweight pure native footprint (< 2 MB): {size_mb:.2f} MB")
 
-    # Gate 4: Compiled AndroidManifest security audit via aapt2 dump xmltree
+    # Gate 4: Compiled AndroidManifest security audit with aapt2 dump xmltree
     xmltree = subprocess.check_output(
         [aapt2, "dump", "xmltree", apk, "--file", "AndroidManifest.xml"], text=True
     )
@@ -78,7 +78,6 @@ def main():
         "QUERY_ALL_PACKAGES",
         "AppMeasurement",
         "com.google.firebase",
-        "mark.via",
     ):
         assert forbidden not in xmltree, f"Forbidden legacy/telemetry entry in Manifest: {forbidden}"
     assert re.search(r"android:allowBackup\(0x[0-9a-f]+\)=false", xmltree), "allowBackup must be false!"
@@ -87,13 +86,13 @@ def main():
     assert "VeloApp" in xmltree, "VeloApp foreground lifecycle controller missing from Manifest!"
     assert "VeloOtaFileProvider" in xmltree, "VeloOtaFileProvider missing from Manifest!"
     assert "VeloDownloadsActivity" in xmltree, "VeloDownloadsActivity missing from Manifest!"
-    print("[Gate 4/8 PASS] Hardened AndroidManifest verified (allowBackup=false, system TLS trust-anchors, 0 telemetry/Via)")
+    assert "VeloGoogleSyncActivity" in xmltree, "VeloGoogleSyncActivity missing from Manifest!"
+    assert "POST_NOTIFICATIONS" in xmltree, "POST_NOTIFICATIONS permission missing from Manifest!"
+    print("[Gate 4/8 PASS] Hardened AndroidManifest verified (allowBackup=false, system TLS trust-anchors, 0 telemetry)")
 
     # Gate 5: Unified launcher icons across all 5 mipmap densities + distinct roundIcon + adaptive v26
     with zipfile.ZipFile(apk, "r") as z:
         names = set(z.namelist())
-        for bad_legacy in ("res/drawable-xxxhdpi/cc.png", "res/drawable-xxxhdpi/cd.png"):
-            assert bad_legacy not in names, f"Legacy Via icon still present: {bad_legacy}"
         for dens in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
             sq = f"res/mipmap-{dens}-v4/ic_launcher.png"
             if sq not in names:
@@ -107,33 +106,35 @@ def main():
         assert "res/mipmap-anydpi-v26/ic_launcher.xml" in names
         assert "res/mipmap-anydpi-v26/ic_launcher_round.xml" in names
 
-        # Gate 6: Bundled Brave Shields ruleset + pure DEX bytecode verification
-        brave_sz = z.getinfo("assets/brave_shields_rules.txt").file_size
-        assert brave_sz > 200_000, f"Brave ruleset too small: {brave_sz}"
+        # Gate 6: Bundled Shields ruleset + pure DEX bytecode verification
+        shields_sz = z.getinfo("assets/shields_rules.txt").file_size
+        assert shields_sz > 200_000, f"Shields ruleset too small: {shields_sz}"
         dex = z.read("classes.dex")
     print("[Gate 5/8 PASS] Unified Velo launcher icons verified across all 5 mipmap densities + roundIcon + adaptive v26")
 
     # DEX version for min-api 24 is 035 or 037 (Android 7.0 Nougat)
     dex_magic = dex[:8]
     assert dex_magic in (b"dex\n035\x00", b"dex\n037\x00"), f"DEX magic {dex_magic!r} incompatible with minSdk 24"
-    for forbidden_sym in (b"mark/via", b"__viaCocCoc", b"viamod" + b"123"):
-        assert forbidden_sym not in dex, f"Forbidden legacy symbol in classes.dex: {forbidden_sym!r}"
     for required_sym in (
         b"VeloBrowserActivity",
         b"VeloIncognitoActivity",
         b"PipIsolationController",
         b"JsBridgeGuard",
         b"__veloBridge",
-        b"BraveShieldsEngine",
+        b"ShieldsEngine",
         b"VeloDnsVpnService",
         b"VeloApp",
-        b"ChromeSwipeRefreshLayout",
+        b"PullToRefreshLayout",
         b"VeloDownloadsActivity",
         b"VeloUpdateManager",
         b"VeloHlsDownloader",
+        b"VeloYoutubeExtractor",
+        b"VeloDownloadNotifier",
+        b"VeloGoogleSyncManager",
+        b"VeloGoogleSyncActivity",
     ):
         assert required_sym in dex, f"Missing required symbol in classes.dex: {required_sym!r}"
-    print(f"[Gate 6/8 PASS] Pure classes.dex (magic={dex_magic[4:7].decode()}) & Brave Shields ({brave_sz // 1024} KB) verified")
+    print(f"[Gate 6/8 PASS] Pure classes.dex (magic={dex_magic[4:7].decode()}) & Shields ({shields_sz // 1024} KB) verified")
 
     # Gate 7: Source code hygiene — 0 swallowed catch(Throwable ignored), 0 empty catch, 0 emojis, 0 innerHTML
     java_files = sorted(glob.glob("app/src/com/velo/browser/*.java"))

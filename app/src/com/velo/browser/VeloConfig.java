@@ -13,6 +13,7 @@ public final class VeloConfig {
     private static final String KEY_SEARCH_ENGINE = "search_engine_idx";
     private static final String KEY_THEME_MODE = "theme_mode"; // 0=System, 1=Light, 2=Dark
     private static final String KEY_DESKTOP_DEFAULT = "desktop_default";
+    private static final String KEY_TOOLBAR_BOTTOM = "toolbar_bottom";
 
     private static final String KEY_DNS_ENABLED = "dns_enabled";
     private static final String KEY_DNS_DECLINED = "dns_consent_declined";
@@ -23,30 +24,91 @@ public final class VeloConfig {
     private static final String KEY_VIDEO_BAR_ENABLED = "video_bar_enabled";
     private static final String KEY_BG_PLAY_ENABLED = "bg_play_enabled";
 
-    private static final String KEY_SHIELDS_ENABLED = "brave_shields_enabled";
-    private static final String KEY_SHIELDS_AGGRESSIVE = "brave_shields_aggressive";
-    private static final String KEY_SHIELDS_COOKIE_BLOCK = "brave_cookie_notices_block";
-    private static final String KEY_SHIELDS_CLEAN_URLS = "brave_clean_urls_enabled";
+    private static final String KEY_SHIELDS_ENABLED = "shields_enabled";
+    private static final String KEY_SHIELDS_AGGRESSIVE = "shields_aggressive";
+    private static final String KEY_SHIELDS_COOKIE_BLOCK = "cookie_notices_block";
+    private static final String KEY_SHIELDS_CLEAN_URLS = "clean_urls_enabled";
+    private static final String KEY_BLOCK_POPUPS = "velo_block_popups";
+    private static final String KEY_BLOCK_AUTO_REDIRECTS = "velo_block_auto_redirects";
 
     public static final String[] SEARCH_LABELS = {
             "Google",
             "DuckDuckGo",
             "Bing",
-            "Brave Search"
+            "Startpage"
     };
 
     public static final String[] SEARCH_TEMPLATES = {
             "https://www.google.com/search?q=%s",
             "https://duckduckgo.com/?q=%s",
             "https://www.bing.com/search?q=%s",
-            "https://search.brave.com/search?q=%s"
+            "https://www.startpage.com/do/dsearch?query=%s"
+    };
+
+    public static final String[] TOOLBAR_POSITION_LABELS = {
+            "Ở trên đầu trang (Gộp mặc định)",
+            "Ở dưới cuối trang (Địa chỉ vẫn ở trên đầu)"
     };
 
     private VeloConfig() {
     }
 
+    private static volatile boolean legacyKeysMigrated;
+
     private static SharedPreferences prefs(Context ctx) {
-        return ctx.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        SharedPreferences p = ctx.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        if (!legacyKeysMigrated) {
+            migrateLegacyShieldsKeys(p);
+            legacyKeysMigrated = true;
+        }
+        return p;
+    }
+
+    private static final String[] SHIELDS_KEYS = {
+            KEY_SHIELDS_ENABLED, KEY_SHIELDS_AGGRESSIVE, KEY_SHIELDS_COOKIE_BLOCK, KEY_SHIELDS_CLEAN_URLS
+    };
+
+    /**
+     * Builds up to 1.0.7 stored the Shields switches under prefixed keys ("<prefix>_shields_enabled", ...).
+     * Copy them to the current keys once so the user's choices survive the update.
+     */
+    private static void migrateLegacyShieldsKeys(SharedPreferences p) {
+        java.util.Map<String, ?> all = p.getAll();
+        SharedPreferences.Editor ed = null;
+        for (java.util.Map.Entry<String, ?> e : all.entrySet()) {
+            String target = legacyShieldsKeyTarget(e.getKey());
+            if (target == null || !(e.getValue() instanceof Boolean)) {
+                continue;
+            }
+            if (ed == null) {
+                ed = p.edit();
+            }
+            if (!all.containsKey(target)) {
+                ed.putBoolean(target, (Boolean) e.getValue());
+            }
+            ed.remove(e.getKey());
+        }
+        if (ed != null) {
+            ed.apply();
+        }
+    }
+
+    /** Current key for a legacy prefixed Shields key, or null when the key is current or unrelated. */
+    static String legacyShieldsKeyTarget(String key) {
+        if (key == null) {
+            return null;
+        }
+        int us = key.indexOf('_');
+        if (us <= 0 || key.startsWith("velo_")) {
+            return null;
+        }
+        String rest = key.substring(us + 1);
+        for (String k : SHIELDS_KEYS) {
+            if (k.equals(rest)) {
+                return k;
+            }
+        }
+        return null;
     }
 
     public static int getSearchEngineIndex(Context ctx) {
@@ -69,7 +131,7 @@ public final class VeloConfig {
 
     public static void setThemeMode(Context ctx, int mode) {
         prefs(ctx).edit().putInt(KEY_THEME_MODE, mode).apply();
-        ChromeTheme.setThemeMode(mode);
+        VeloTheme.setThemeMode(mode);
     }
 
     public static boolean isDesktopDefault(Context ctx) {
@@ -80,8 +142,39 @@ public final class VeloConfig {
         prefs(ctx).edit().putBoolean(KEY_DESKTOP_DEFAULT, desktop).apply();
     }
 
+    public static boolean isBottomToolbar(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_TOOLBAR_BOTTOM, false);
+    }
+
+    public static void setBottomToolbar(Context ctx, boolean bottom) {
+        prefs(ctx).edit().putBoolean(KEY_TOOLBAR_BOTTOM, bottom).apply();
+    }
+
+    public static int getToolbarPositionIndex(Context ctx) {
+        return isBottomToolbar(ctx) ? 1 : 0;
+    }
+
+    /** Secure DNS is opt-in: off until the user turns it on in "DNS bảo mật". */
     public static boolean isDnsEnabled(Context ctx) {
-        return prefs(ctx).getBoolean(KEY_DNS_ENABLED, true);
+        return prefs(ctx).getBoolean(KEY_DNS_ENABLED, false);
+    }
+
+    private static final String KEY_DNS_OPT_IN_MIGRATED = "dns_opt_in_migrated_v108";
+
+    /**
+     * 1.0.3–1.0.7 enabled Secure DNS by default. From 1.0.8 it is opt-in, so switch it off once on
+     * upgrade; anything the user turns on afterwards is kept.
+     */
+    public static boolean migrateDnsToOptIn(Context ctx) {
+        if (ctx == null) {
+            return false;
+        }
+        android.content.SharedPreferences p = prefs(ctx);
+        if (p.getBoolean(KEY_DNS_OPT_IN_MIGRATED, false)) {
+            return false;
+        }
+        p.edit().putBoolean(KEY_DNS_ENABLED, false).putBoolean(KEY_DNS_OPT_IN_MIGRATED, true).apply();
+        return true;
     }
 
     public static void setDnsEnabled(Context ctx, boolean enabled) {
@@ -140,35 +233,51 @@ public final class VeloConfig {
         prefs(ctx).edit().putBoolean(KEY_BG_PLAY_ENABLED, enabled).apply();
     }
 
-    public static boolean isBraveShieldsEnabled(Context ctx) {
+    public static boolean isShieldsEnabled(Context ctx) {
         return prefs(ctx).getBoolean(KEY_SHIELDS_ENABLED, true);
     }
 
-    public static void setBraveShieldsEnabled(Context ctx, boolean enabled) {
+    public static void setShieldsEnabled(Context ctx, boolean enabled) {
         prefs(ctx).edit().putBoolean(KEY_SHIELDS_ENABLED, enabled).apply();
     }
 
-    public static boolean isBraveAggressive(Context ctx) {
+    public static boolean isShieldsAggressive(Context ctx) {
         return prefs(ctx).getBoolean(KEY_SHIELDS_AGGRESSIVE, true);
     }
 
-    public static void setBraveAggressive(Context ctx, boolean aggressive) {
+    public static void setShieldsAggressive(Context ctx, boolean aggressive) {
         prefs(ctx).edit().putBoolean(KEY_SHIELDS_AGGRESSIVE, aggressive).apply();
     }
 
-    public static boolean isBraveCookieBlockEnabled(Context ctx) {
+    public static boolean isCookieBlockEnabled(Context ctx) {
         return prefs(ctx).getBoolean(KEY_SHIELDS_COOKIE_BLOCK, true);
     }
 
-    public static void setBraveCookieBlockEnabled(Context ctx, boolean enabled) {
+    public static void setCookieBlockEnabled(Context ctx, boolean enabled) {
         prefs(ctx).edit().putBoolean(KEY_SHIELDS_COOKIE_BLOCK, enabled).apply();
     }
 
-    public static boolean isBraveCleanUrlsEnabled(Context ctx) {
+    public static boolean isCleanUrlsEnabled(Context ctx) {
         return prefs(ctx).getBoolean(KEY_SHIELDS_CLEAN_URLS, true);
     }
 
-    public static void setBraveCleanUrlsEnabled(Context ctx, boolean enabled) {
+    public static void setCleanUrlsEnabled(Context ctx, boolean enabled) {
         prefs(ctx).edit().putBoolean(KEY_SHIELDS_CLEAN_URLS, enabled).apply();
+    }
+
+    public static boolean isBlockPopupsEnabled(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_BLOCK_POPUPS, true);
+    }
+
+    public static void setBlockPopupsEnabled(Context ctx, boolean enabled) {
+        prefs(ctx).edit().putBoolean(KEY_BLOCK_POPUPS, enabled).apply();
+    }
+
+    public static boolean isBlockAutoRedirectsEnabled(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_BLOCK_AUTO_REDIRECTS, true);
+    }
+
+    public static void setBlockAutoRedirectsEnabled(Context ctx, boolean enabled) {
+        prefs(ctx).edit().putBoolean(KEY_BLOCK_AUTO_REDIRECTS, enabled).apply();
     }
 }

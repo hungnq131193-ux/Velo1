@@ -13,10 +13,10 @@ import android.widget.TextView;
 import java.util.List;
 
 /**
- * Full-screen Chrome Android 2-Column Card-Grid Tab Switcher with live Bitmap tab thumbnails,
+ * Full-screen 2-column Card-Grid Tab Switcher with live Bitmap tab thumbnails,
  * Normal / Incognito mode switcher, quick + New Tab, individual card close, and Close All.
  */
-public final class ChromeTabSwitcherView extends LinearLayout {
+public final class TabSwitcherView extends LinearLayout {
 
     public static final class TabCardModel {
         public final int index;
@@ -57,40 +57,40 @@ public final class ChromeTabSwitcherView extends LinearLayout {
     private final TextView normalSegment;
     private final TextView incognitoSegment;
 
-    public ChromeTabSwitcherView(Context ctx, final boolean incognito, final Listener listener) {
+    public TabSwitcherView(Context ctx, final boolean incognito, final Listener listener) {
         super(ctx);
         this.incognito = incognito;
         this.listener = listener;
         setOrientation(VERTICAL);
-        setTag("chrome_tab_switcher_overlay");
+        setTag("velo_tab_switcher_overlay");
         setClickable(true);
         setFocusable(true);
-        setBackgroundColor(ChromeTheme.bg(ctx, incognito));
+        setBackgroundColor(VeloTheme.bg(ctx, incognito));
 
-        boolean dark = ChromeTheme.isDark(ctx, incognito);
+        boolean dark = VeloTheme.isDark(ctx, incognito);
 
         // Top 56dp header bar
         topHeader = new LinearLayout(ctx);
         topHeader.setOrientation(HORIZONTAL);
         topHeader.setGravity(Gravity.CENTER_VERTICAL);
-        topHeader.setMinimumHeight(ChromeTheme.dp(ctx, 56));
-        topHeader.setPadding(ChromeTheme.dp(ctx, 10), ChromeTheme.dp(ctx, 6),
-                ChromeTheme.dp(ctx, 10), ChromeTheme.dp(ctx, 6));
-        topHeader.setBackgroundColor(ChromeTheme.toolbarBg(ctx, incognito));
+        topHeader.setMinimumHeight(VeloTheme.dp(ctx, 56));
+        topHeader.setPadding(VeloTheme.dp(ctx, 10), VeloTheme.dp(ctx, 6),
+                VeloTheme.dp(ctx, 10), VeloTheme.dp(ctx, 6));
+        topHeader.setBackgroundColor(VeloTheme.toolbarBg(ctx, incognito));
 
         // Left: "+ Tab mới" button
         newTabBtn = new LinearLayout(ctx);
         newTabBtn.setOrientation(HORIZONTAL);
         newTabBtn.setGravity(Gravity.CENTER_VERTICAL);
-        newTabBtn.setPadding(ChromeTheme.dp(ctx, 12), ChromeTheme.dp(ctx, 8),
-                ChromeTheme.dp(ctx, 14), ChromeTheme.dp(ctx, 8));
-        newTabBtn.setBackground(ChromeTheme.ripple(ctx, ChromeTheme.omniboxBg(ctx, incognito), 20f, dark));
+        newTabBtn.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 8),
+                VeloTheme.dp(ctx, 14), VeloTheme.dp(ctx, 8));
+        newTabBtn.setBackground(VeloTheme.ripple(ctx, VeloTheme.omniboxBg(ctx, incognito), 20f, dark));
         newTabBtn.setContentDescription("Mở tab mới");
         plusIcon = new ImageView(ctx);
-        plusIcon.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.PLUS, 18, ChromeTheme.textPrimary(ctx, incognito)));
-        newTabBtn.addView(plusIcon, new LayoutParams(ChromeTheme.dp(ctx, 18), ChromeTheme.dp(ctx, 18)));
-        newLbl = ChromeTheme.text(ctx, "Tab mới", 13.5f, ChromeTheme.textPrimary(ctx, incognito), true);
-        newLbl.setPadding(ChromeTheme.dp(ctx, 6), 0, 0, 0);
+        plusIcon.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.PLUS, 18, VeloTheme.textPrimary(ctx, incognito)));
+        newTabBtn.addView(plusIcon, new LayoutParams(VeloTheme.dp(ctx, 18), VeloTheme.dp(ctx, 18)));
+        newLbl = VeloTheme.text(ctx, "Tab mới", 13.5f, VeloTheme.textPrimary(ctx, incognito), true);
+        newLbl.setPadding(VeloTheme.dp(ctx, 6), 0, 0, 0);
         newTabBtn.addView(newLbl);
         newTabBtn.setOnClickListener(new OnClickListener() {
             @Override
@@ -105,16 +105,16 @@ public final class ChromeTabSwitcherView extends LinearLayout {
         // Center: Segmented [ Thường | Ẩn danh ] switcher
         segWrap = new LinearLayout(ctx);
         segWrap.setOrientation(HORIZONTAL);
-        segWrap.setPadding(ChromeTheme.dp(ctx, 3), ChromeTheme.dp(ctx, 3),
-                ChromeTheme.dp(ctx, 3), ChromeTheme.dp(ctx, 3));
-        segWrap.setBackground(ChromeTheme.rounded(ctx, ChromeTheme.omniboxBg(ctx, incognito), 20f, 0, 0));
+        segWrap.setPadding(VeloTheme.dp(ctx, 3), VeloTheme.dp(ctx, 3),
+                VeloTheme.dp(ctx, 3), VeloTheme.dp(ctx, 3));
+        segWrap.setBackground(VeloTheme.rounded(ctx, VeloTheme.omniboxBg(ctx, incognito), 20f, 0, 0));
 
-        normalSegment = ChromeTheme.text(ctx, "Thường", 13f,
-                !incognito ? ChromeTheme.accent(ctx, false) : ChromeTheme.textSecondary(ctx, true), true);
-        normalSegment.setPadding(ChromeTheme.dp(ctx, 12), ChromeTheme.dp(ctx, 6),
-                ChromeTheme.dp(ctx, 12), ChromeTheme.dp(ctx, 6));
+        normalSegment = VeloTheme.text(ctx, "Thường", 13f,
+                !incognito ? VeloTheme.accent(ctx, false) : VeloTheme.textSecondary(ctx, true), true);
+        normalSegment.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 6),
+                VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 6));
         if (!incognito) {
-            normalSegment.setBackground(ChromeTheme.rounded(ctx, ChromeTheme.surfaceElevated(ctx, false), 17f, 0, 0));
+            normalSegment.setBackground(VeloTheme.rounded(ctx, VeloTheme.surfaceElevated(ctx, false), 17f, 0, 0));
         }
         normalSegment.setOnClickListener(new OnClickListener() {
             @Override
@@ -126,12 +126,12 @@ public final class ChromeTabSwitcherView extends LinearLayout {
         });
         segWrap.addView(normalSegment);
 
-        incognitoSegment = ChromeTheme.text(ctx, "Ẩn danh", 13f,
-                incognito ? ChromeTheme.DARK_ACCENT : ChromeTheme.textSecondary(ctx, false), true);
-        incognitoSegment.setPadding(ChromeTheme.dp(ctx, 12), ChromeTheme.dp(ctx, 6),
-                ChromeTheme.dp(ctx, 12), ChromeTheme.dp(ctx, 6));
+        incognitoSegment = VeloTheme.text(ctx, "Ẩn danh", 13f,
+                incognito ? VeloTheme.DARK_ACCENT : VeloTheme.textSecondary(ctx, false), true);
+        incognitoSegment.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 6),
+                VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 6));
         if (incognito) {
-            incognitoSegment.setBackground(ChromeTheme.rounded(ctx, ChromeTheme.INCOGNITO_SURFACE, 17f, 0, 0));
+            incognitoSegment.setBackground(VeloTheme.rounded(ctx, VeloTheme.INCOGNITO_SURFACE, 17f, 0, 0));
         }
         incognitoSegment.setOnClickListener(new OnClickListener() {
             @Override
@@ -148,8 +148,8 @@ public final class ChromeTabSwitcherView extends LinearLayout {
 
         // Right: Close All + Dismiss
         closeAllBtn = new ImageView(ctx);
-        closeAllBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.DELETE, 19, ChromeTheme.textSecondary(ctx, incognito)));
-        int cp = ChromeTheme.dp(ctx, 10);
+        closeAllBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.DELETE, 19, VeloTheme.textSecondary(ctx, incognito)));
+        int cp = VeloTheme.dp(ctx, 10);
         closeAllBtn.setPadding(cp, cp, cp, cp);
         closeAllBtn.setContentDescription("Đóng tất cả các tab");
         closeAllBtn.setOnClickListener(new OnClickListener() {
@@ -158,10 +158,10 @@ public final class ChromeTabSwitcherView extends LinearLayout {
                 if (listener != null) listener.onCloseAllTabs();
             }
         });
-        topHeader.addView(closeAllBtn, new LayoutParams(ChromeTheme.dp(ctx, 40), ChromeTheme.dp(ctx, 40)));
+        topHeader.addView(closeAllBtn, new LayoutParams(VeloTheme.dp(ctx, 40), VeloTheme.dp(ctx, 40)));
 
         doneBtn = new ImageView(ctx);
-        doneBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.CLOSE, 20, ChromeTheme.textPrimary(ctx, incognito)));
+        doneBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.CLOSE, 20, VeloTheme.textPrimary(ctx, incognito)));
         doneBtn.setPadding(cp, cp, cp, cp);
         doneBtn.setContentDescription("Đóng trình chuyển tab");
         doneBtn.setOnClickListener(new OnClickListener() {
@@ -170,41 +170,41 @@ public final class ChromeTabSwitcherView extends LinearLayout {
                 if (listener != null) listener.onDismissSwitcher();
             }
         });
-        topHeader.addView(doneBtn, new LayoutParams(ChromeTheme.dp(ctx, 40), ChromeTheme.dp(ctx, 40)));
+        topHeader.addView(doneBtn, new LayoutParams(VeloTheme.dp(ctx, 40), VeloTheme.dp(ctx, 40)));
 
         addView(topHeader);
 
         dividerLine = new View(ctx);
-        dividerLine.setBackgroundColor(ChromeTheme.divider(ctx, incognito));
+        dividerLine.setBackgroundColor(VeloTheme.divider(ctx, incognito));
         addView(dividerLine, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
         ScrollView scroll = new ScrollView(ctx);
         scroll.setFillViewport(true);
         gridRowsContainer = new LinearLayout(ctx);
         gridRowsContainer.setOrientation(VERTICAL);
-        int gp = ChromeTheme.dp(ctx, 10);
-        gridRowsContainer.setPadding(gp, gp, gp, ChromeTheme.dp(ctx, 24));
+        int gp = VeloTheme.dp(ctx, 10);
+        gridRowsContainer.setPadding(gp, gp, gp, VeloTheme.dp(ctx, 24));
         scroll.addView(gridRowsContainer);
         addView(scroll, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
     }
 
     public void applyTheme() {
         Context ctx = getContext();
-        boolean dark = ChromeTheme.isDark(ctx, incognito);
-        setBackgroundColor(ChromeTheme.bg(ctx, incognito));
-        topHeader.setBackgroundColor(ChromeTheme.toolbarBg(ctx, incognito));
-        dividerLine.setBackgroundColor(ChromeTheme.divider(ctx, incognito));
-        newTabBtn.setBackground(ChromeTheme.ripple(ctx, ChromeTheme.omniboxBg(ctx, incognito), 20f, dark));
-        plusIcon.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.PLUS, 18, ChromeTheme.textPrimary(ctx, incognito)));
-        newLbl.setTextColor(ChromeTheme.textPrimary(ctx, incognito));
-        segWrap.setBackground(ChromeTheme.rounded(ctx, ChromeTheme.omniboxBg(ctx, incognito), 20f, 0, 0));
-        normalSegment.setTextColor(!incognito ? ChromeTheme.accent(ctx, false) : ChromeTheme.textSecondary(ctx, true));
+        boolean dark = VeloTheme.isDark(ctx, incognito);
+        setBackgroundColor(VeloTheme.bg(ctx, incognito));
+        topHeader.setBackgroundColor(VeloTheme.toolbarBg(ctx, incognito));
+        dividerLine.setBackgroundColor(VeloTheme.divider(ctx, incognito));
+        newTabBtn.setBackground(VeloTheme.ripple(ctx, VeloTheme.omniboxBg(ctx, incognito), 20f, dark));
+        plusIcon.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.PLUS, 18, VeloTheme.textPrimary(ctx, incognito)));
+        newLbl.setTextColor(VeloTheme.textPrimary(ctx, incognito));
+        segWrap.setBackground(VeloTheme.rounded(ctx, VeloTheme.omniboxBg(ctx, incognito), 20f, 0, 0));
+        normalSegment.setTextColor(!incognito ? VeloTheme.accent(ctx, false) : VeloTheme.textSecondary(ctx, true));
         if (!incognito) {
-            normalSegment.setBackground(ChromeTheme.rounded(ctx, ChromeTheme.surfaceElevated(ctx, false), 17f, 0, 0));
+            normalSegment.setBackground(VeloTheme.rounded(ctx, VeloTheme.surfaceElevated(ctx, false), 17f, 0, 0));
         }
-        incognitoSegment.setTextColor(incognito ? ChromeTheme.DARK_ACCENT : ChromeTheme.textSecondary(ctx, false));
-        closeAllBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.DELETE, 19, ChromeTheme.textSecondary(ctx, incognito)));
-        doneBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.CLOSE, 20, ChromeTheme.textPrimary(ctx, incognito)));
+        incognitoSegment.setTextColor(incognito ? VeloTheme.DARK_ACCENT : VeloTheme.textSecondary(ctx, false));
+        closeAllBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.DELETE, 19, VeloTheme.textSecondary(ctx, incognito)));
+        doneBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.CLOSE, 20, VeloTheme.textPrimary(ctx, incognito)));
     }
 
     public void renderTabs(List<TabCardModel> tabs) {
@@ -228,65 +228,65 @@ public final class ChromeTabSwitcherView extends LinearLayout {
                 LayoutParams rlp = new LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 if (i > 0) {
-                    rlp.topMargin = ChromeTheme.dp(ctx, 10);
+                    rlp.topMargin = VeloTheme.dp(ctx, 10);
                 }
                 gridRowsContainer.addView(currentRow, rlp);
             }
             View card = buildTabCard(ctx, tabs.get(i));
             LayoutParams clp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             if (i % 2 == 0) {
-                clp.rightMargin = ChromeTheme.dp(ctx, 5);
+                clp.rightMargin = VeloTheme.dp(ctx, 5);
             } else {
-                clp.leftMargin = ChromeTheme.dp(ctx, 5);
+                clp.leftMargin = VeloTheme.dp(ctx, 5);
             }
             currentRow.addView(card, clp);
         }
         if (tabs.size() % 2 == 1 && currentRow != null) {
             View placeholder = new View(ctx);
             LayoutParams plp = new LayoutParams(0, 1, 1f);
-            plp.leftMargin = ChromeTheme.dp(ctx, 5);
+            plp.leftMargin = VeloTheme.dp(ctx, 5);
             currentRow.addView(placeholder, plp);
         }
     }
 
     private View buildTabCard(Context ctx, final TabCardModel model) {
-        int strokeW = model.selected ? ChromeTheme.dp(ctx, 2) : 1;
+        int strokeW = model.selected ? VeloTheme.dp(ctx, 2) : 1;
         int strokeC = model.selected
-                ? ChromeTheme.accent(ctx, incognito)
-                : ChromeTheme.divider(ctx, incognito);
+                ? VeloTheme.accent(ctx, incognito)
+                : VeloTheme.divider(ctx, incognito);
 
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(VERTICAL);
-        card.setBackground(ChromeTheme.rounded(ctx, ChromeTheme.surface(ctx, incognito), 14f, strokeW, strokeC));
-        card.setPadding(ChromeTheme.dp(ctx, 4), ChromeTheme.dp(ctx, 2),
-                ChromeTheme.dp(ctx, 4), ChromeTheme.dp(ctx, 6));
+        card.setBackground(VeloTheme.rounded(ctx, VeloTheme.surface(ctx, incognito), 14f, strokeW, strokeC));
+        card.setPadding(VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 2),
+                VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 6));
 
         // Card header: [Globe/Incognito] [Title] [x]
         LinearLayout head = new LinearLayout(ctx);
         head.setOrientation(HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setMinimumHeight(ChromeTheme.dp(ctx, 34));
-        head.setPadding(ChromeTheme.dp(ctx, 6), 0, ChromeTheme.dp(ctx, 2), 0);
+        head.setMinimumHeight(VeloTheme.dp(ctx, 34));
+        head.setPadding(VeloTheme.dp(ctx, 6), 0, VeloTheme.dp(ctx, 2), 0);
 
         ImageView fav = new ImageView(ctx);
         fav.setImageDrawable(VeloIcons.stroke(ctx,
                 incognito ? VeloIcons.INCOGNITO : VeloIcons.GLOBE, 15,
-                ChromeTheme.textSecondary(ctx, incognito)));
-        head.addView(fav, new LayoutParams(ChromeTheme.dp(ctx, 15), ChromeTheme.dp(ctx, 15)));
+                VeloTheme.textSecondary(ctx, incognito)));
+        head.addView(fav, new LayoutParams(VeloTheme.dp(ctx, 15), VeloTheme.dp(ctx, 15)));
 
         String displayTitle = !TextUtils.isEmpty(model.title) ? model.title
                 : (model.url.startsWith("velo://") ? "Tab mới" : UrlClassifier.formatDisplayHost(model.url));
-        TextView titleTv = ChromeTheme.text(ctx, displayTitle, 12.5f,
-                ChromeTheme.textPrimary(ctx, incognito), true);
+        TextView titleTv = VeloTheme.text(ctx, displayTitle, 12.5f,
+                VeloTheme.textPrimary(ctx, incognito), true);
         titleTv.setSingleLine(true);
         titleTv.setEllipsize(TextUtils.TruncateAt.END);
-        titleTv.setPadding(ChromeTheme.dp(ctx, 6), 0, ChromeTheme.dp(ctx, 4), 0);
+        titleTv.setPadding(VeloTheme.dp(ctx, 6), 0, VeloTheme.dp(ctx, 4), 0);
         head.addView(titleTv, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         ImageView closeBtn = new ImageView(ctx);
         closeBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.CLOSE, 15,
-                ChromeTheme.textSecondary(ctx, incognito)));
-        int cp = ChromeTheme.dp(ctx, 7);
+                VeloTheme.textSecondary(ctx, incognito)));
+        int cp = VeloTheme.dp(ctx, 7);
         closeBtn.setPadding(cp, cp, cp, cp);
         closeBtn.setContentDescription("Đóng tab " + displayTitle);
         closeBtn.setOnClickListener(new OnClickListener() {
@@ -295,26 +295,26 @@ public final class ChromeTabSwitcherView extends LinearLayout {
                 if (listener != null) listener.onCloseTab(model.index);
             }
         });
-        head.addView(closeBtn, new LayoutParams(ChromeTheme.dp(ctx, 30), ChromeTheme.dp(ctx, 30)));
+        head.addView(closeBtn, new LayoutParams(VeloTheme.dp(ctx, 30), VeloTheme.dp(ctx, 30)));
         card.addView(head);
 
         // Card thumbnail preview
-        int thumbH = ChromeTheme.dp(ctx, 154);
+        int thumbH = VeloTheme.dp(ctx, 154);
         if (model.thumbnail != null && !model.thumbnail.isRecycled()) {
             ImageView preview = new ImageView(ctx);
             preview.setImageBitmap(model.thumbnail);
             preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            preview.setBackground(ChromeTheme.rounded(ctx, ChromeTheme.bg(ctx, incognito), 10f, 0, 0));
+            preview.setBackground(VeloTheme.rounded(ctx, VeloTheme.bg(ctx, incognito), 10f, 0, 0));
             preview.setClipToOutline(true);
             card.addView(preview, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, thumbH));
         } else {
             LinearLayout fallback = new LinearLayout(ctx);
             fallback.setOrientation(VERTICAL);
             fallback.setGravity(Gravity.CENTER);
-            fallback.setBackground(ChromeTheme.rounded(ctx, ChromeTheme.bg(ctx, incognito), 10f, 0, 0));
-            TextView hostLbl = ChromeTheme.text(ctx,
+            fallback.setBackground(VeloTheme.rounded(ctx, VeloTheme.bg(ctx, incognito), 10f, 0, 0));
+            TextView hostLbl = VeloTheme.text(ctx,
                     model.url.startsWith("velo://") ? "Velo" : UrlClassifier.formatDisplayHost(model.url),
-                    15f, ChromeTheme.textSecondary(ctx, incognito), true);
+                    15f, VeloTheme.textSecondary(ctx, incognito), true);
             fallback.addView(hostLbl);
             card.addView(fallback, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, thumbH));
         }

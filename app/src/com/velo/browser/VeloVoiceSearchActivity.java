@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.Locale;
 
 /**
- * Voice search helper returning recognized speech query via Activity result (or fallback input dialog).
+ * Voice search helper returning recognized speech query through the Activity result (or fallback input dialog).
  */
 public class VeloVoiceSearchActivity extends Activity {
 
@@ -41,7 +41,7 @@ public class VeloVoiceSearchActivity extends Activity {
         input.setHint("Nhập từ khóa hoặc địa chỉ web");
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        int p = ChromeTheme.dp(this, 16);
+        int p = VeloTheme.dp(this, 16);
         input.setPadding(p, p, p, p);
 
         new AlertDialog.Builder(this)

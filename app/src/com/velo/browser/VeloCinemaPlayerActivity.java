@@ -66,7 +66,7 @@ public class VeloCinemaPlayerActivity extends Activity {
     public static final String EXTRA_POSITION_MS = "video_pos_ms";
     public static final String EXTRA_INCOGNITO = "video_incognito";
 
-    private static final int ACCENT = ChromeTheme.DARK_ACCENT;
+    private static final int ACCENT = VeloTheme.DARK_ACCENT;
     private static final float[] SPEEDS = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
 
     private FrameLayout rootLayout;
@@ -100,7 +100,7 @@ public class VeloCinemaPlayerActivity extends Activity {
     private boolean longPressFast = false;
     private boolean userOverrodeOrientation = false;
     private int currentRequestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
-    private int aspectMode = CocCocVideoMath.MODE_FIT;
+    private int aspectMode = VideoFitMath.MODE_FIT;
     private int knownVideoW = 0;
     private int knownVideoH = 0;
     private float currentSpeed = 1.0f;
@@ -189,7 +189,7 @@ public class VeloCinemaPlayerActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         applyImmersiveFullscreen();
 
-        currentRequestedOrientation = CocCocVideoMath.initialOrientation();
+        currentRequestedOrientation = VideoFitMath.initialOrientation();
         applyOrientationSafely(currentRequestedOrientation);
 
         Intent intent = getIntent();
@@ -291,7 +291,7 @@ public class VeloCinemaPlayerActivity extends Activity {
         centerHudText = new TextView(this);
         centerHudText.setTextColor(Color.WHITE);
         centerHudText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        centerHudText.setTypeface(ChromeTheme.medium());
+        centerHudText.setTypeface(VeloTheme.medium());
         centerHudText.setPadding(dp(8), 0, 0, 0);
         centerHudBox.addView(centerHudText);
 
@@ -339,7 +339,7 @@ public class VeloCinemaPlayerActivity extends Activity {
         titleTv.setText(videoTitle);
         titleTv.setTextColor(Color.WHITE);
         titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        titleTv.setTypeface(ChromeTheme.medium());
+        titleTv.setTypeface(VeloTheme.medium());
         titleTv.setSingleLine(true);
         titleTv.setEllipsize(TextUtils.TruncateAt.END);
         titleTv.setPadding(dp(12), 0, dp(12), 0);
@@ -456,7 +456,7 @@ public class VeloCinemaPlayerActivity extends Activity {
         timeLabel.setText("00:00 / 00:00");
         timeLabel.setTextColor(0xFFE8EAED);
         timeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        timeLabel.setTypeface(ChromeTheme.regular());
+        timeLabel.setTypeface(VeloTheme.regular());
         seekRow.addView(timeLabel);
         bottomBar.addView(seekRow);
 
@@ -518,6 +518,41 @@ public class VeloCinemaPlayerActivity extends Activity {
         return rootLayout;
     }
 
+    public static int computeSwipeSeekTargetMs(int startPosMs, int durationMs, float dxPx, int widthPx) {
+        int safeW = Math.max(1, widthPx);
+        int spanMs = durationMs > 0 ? Math.min(durationMs, 120_000) : 120_000;
+        int deltaMs = Math.round((dxPx / (float) safeW) * spanMs);
+        int rawTarget = Math.max(0, startPosMs + deltaMs);
+        return durationMs > 0 ? Math.min(durationMs, rawTarget) : rawTarget;
+    }
+
+    private int resolveDurationMs() {
+        int d = videoView != null ? videoView.getDuration() : -1;
+        if (d <= 0 && activePlayer != null) {
+            try {
+                d = activePlayer.getDuration();
+            } catch (IllegalStateException e) {
+                VeloLog.w(TAG, "Duration read skipped", e);
+            }
+        }
+        return d;
+    }
+
+    private void seekToExactMs(int targetMs) {
+        int clean = Math.max(0, targetMs);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activePlayer != null) {
+            try {
+                activePlayer.seekTo(clean, MediaPlayer.SEEK_CLOSEST);
+                return;
+            } catch (IllegalStateException e) {
+                VeloLog.w(TAG, "SEEK_CLOSEST fallback to VideoView.seekTo", e);
+            }
+        }
+        if (videoView != null) {
+            videoView.seekTo(clean);
+        }
+    }
+
     private void setupGestureLayer(final View layer) {
         final GestureDetector detector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override
@@ -560,7 +595,7 @@ public class VeloCinemaPlayerActivity extends Activity {
             }
         });
 
-        final int slop = dp(14);
+        final int slop = dp(10);
         layer.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent ev) {
@@ -577,15 +612,17 @@ public class VeloCinemaPlayerActivity extends Activity {
                     WindowManager.LayoutParams lp = getWindow().getAttributes();
                     startBrightness = lp.screenBrightness < 0 ? 0.55f : lp.screenBrightness;
                     startVolume = audioManager != null ? audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) : 0;
-                    startSeekMs = videoView != null ? videoView.getCurrentPosition() : 0;
+                    startSeekMs = videoView != null ? Math.max(0, videoView.getCurrentPosition()) : 0;
                 } else if (action == MotionEvent.ACTION_MOVE && !longPressFast) {
                     float dx = ev.getX() - downX;
                     float dy = downY - ev.getY();
                     int w = Math.max(1, v.getWidth());
                     int h = Math.max(1, v.getHeight());
                     if (gestureMode == 0 && (Math.abs(dx) > slop || Math.abs(dy) > slop)) {
-                        if (Math.abs(dx) > Math.abs(dy) * 1.3f) {
+                        if (Math.abs(dx) >= Math.abs(dy) * 1.15f) {
                             gestureMode = 3;
+                            userSeeking = true;
+                            uiHandler.removeCallbacks(autoHideControls);
                         } else if (downX < w * 0.5f) {
                             gestureMode = 1;
                         } else {
@@ -606,15 +643,20 @@ public class VeloCinemaPlayerActivity extends Activity {
                         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextV, 0);
                         showContinuousHud(VeloIcons.stroke(VeloCinemaPlayerActivity.this, VeloIcons.VOLUME, 20, ACCENT),
                                 "Âm lượng " + Math.round((nextV * 100f) / maxV) + "%");
-                    } else if (gestureMode == 3 && videoView != null && videoView.getDuration() > 0) {
-                        int dur = videoView.getDuration();
-                        int span = Math.min(dur, 180_000);
-                        int deltaMs = Math.round((dx / w) * span);
-                        pendingSeekMs = Math.max(0, Math.min(dur, startSeekMs + deltaMs));
+                    } else if (gestureMode == 3 && videoView != null) {
+                        int dur = resolveDurationMs();
+                        pendingSeekMs = computeSwipeSeekTargetMs(startSeekMs, dur, dx, w);
+                        int deltaMs = pendingSeekMs - startSeekMs;
                         String sign = deltaMs >= 0 ? "+" : "-";
                         Drawable ic = deltaMs >= 0
                                 ? VeloIcons.stroke(VeloCinemaPlayerActivity.this, VeloIcons.FORWARD_10, 18, ACCENT)
                                 : VeloIcons.stroke(VeloCinemaPlayerActivity.this, VeloIcons.REWIND, 18, ACCENT);
+                        if (dur > 0) {
+                            seekBar.setProgress((int) ((pendingSeekMs * 1000L) / dur));
+                            timeLabel.setText(formatMs(pendingSeekMs) + " / " + formatMs(dur));
+                        } else {
+                            timeLabel.setText(formatMs(pendingSeekMs));
+                        }
                         showContinuousHud(ic, formatMs(pendingSeekMs) + " (" + sign + (Math.abs(deltaMs) / 1000) + "s)");
                     }
                 } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -623,10 +665,14 @@ public class VeloCinemaPlayerActivity extends Activity {
                         applyPlaybackSpeed(currentSpeed);
                         hideHudDelayed(200L);
                     } else if (gestureMode == 3 && pendingSeekMs >= 0 && videoView != null) {
-                        videoView.seekTo(pendingSeekMs);
+                        userSeeking = false;
+                        seekToExactMs(pendingSeekMs);
                         pendingSeekMs = -1;
+                        updateProgressUi();
+                        scheduleAutoHide();
                         hideHudDelayed(500L);
                     } else if (gestureMode != 0) {
+                        userSeeking = false;
                         hideHudDelayed(500L);
                     }
                     gestureMode = 0;
@@ -752,7 +798,7 @@ public class VeloCinemaPlayerActivity extends Activity {
         if (vw > 0 && vh > 0) {
             knownVideoW = vw;
             knownVideoH = vh;
-            int nextOri = CocCocVideoMath.orientationForVideoSize(vw, vh, userOverrodeOrientation, currentRequestedOrientation);
+            int nextOri = VideoFitMath.orientationForVideoSize(vw, vh, userOverrodeOrientation, currentRequestedOrientation);
             if (nextOri != currentRequestedOrientation) {
                 currentRequestedOrientation = nextOri;
                 applyOrientationSafely(nextOri);
@@ -771,7 +817,7 @@ public class VeloCinemaPlayerActivity extends Activity {
         if (cw <= 0 || ch <= 0) {
             return;
         }
-        int[] sz = CocCocVideoMath.computeVideoSize(cw, ch, knownVideoW, knownVideoH, aspectMode);
+        int[] sz = VideoFitMath.computeVideoSize(cw, ch, knownVideoW, knownVideoH, aspectMode);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) videoView.getLayoutParams();
         if (lp == null) {
             lp = new FrameLayout.LayoutParams(sz[0], sz[1], Gravity.CENTER);
@@ -787,8 +833,8 @@ public class VeloCinemaPlayerActivity extends Activity {
 
     private void cycleAspectRatio() {
         aspectMode = (aspectMode + 1) % 3;
-        String label = (aspectMode == CocCocVideoMath.MODE_FILL) ? "Đầy màn hình"
-                : (aspectMode == CocCocVideoMath.MODE_STRETCH ? "Kéo giãn" : "Vừa màn hình");
+        String label = (aspectMode == VideoFitMath.MODE_FILL) ? "Đầy màn hình"
+                : (aspectMode == VideoFitMath.MODE_STRETCH ? "Kéo giãn" : "Vừa màn hình");
         if (aspectText != null) {
             aspectText.setText(label);
         }
@@ -832,6 +878,12 @@ public class VeloCinemaPlayerActivity extends Activity {
         PictureInPictureParams.Builder b = new PictureInPictureParams.Builder()
                 .setAspectRatio(new Rational(r[0], r[1]))
                 .setActions(VeloVideoBridge.buildPipRemoteActions(this, playing));
+        if (rootLayout != null && rootLayout.getWidth() > 48 && rootLayout.getHeight() > 36) {
+            int[] loc = new int[2];
+            rootLayout.getLocationOnScreen(loc);
+            b.setSourceRectHint(new android.graphics.Rect(
+                    loc[0], loc[1], loc[0] + rootLayout.getWidth(), loc[1] + rootLayout.getHeight()));
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             b.setAutoEnterEnabled(playing);
             b.setSeamlessResizeEnabled(true);
@@ -858,11 +910,13 @@ public class VeloCinemaPlayerActivity extends Activity {
     }
 
     private void seekRelative(int deltaMs, boolean forward) {
-        if (videoView == null || videoView.getDuration() <= 0) {
+        if (videoView == null) {
             return;
         }
-        int next = Math.max(0, Math.min(videoView.getDuration(), videoView.getCurrentPosition() + deltaMs));
-        videoView.seekTo(next);
+        int dur = resolveDurationMs();
+        int raw = Math.max(0, videoView.getCurrentPosition() + deltaMs);
+        int next = dur > 0 ? Math.min(dur, raw) : raw;
+        seekToExactMs(next);
         if (!isInPipCompat()) {
             Drawable ic = forward
                     ? VeloIcons.stroke(this, VeloIcons.FORWARD_10, 18, ACCENT)
@@ -908,7 +962,7 @@ public class VeloCinemaPlayerActivity extends Activity {
         int cfg = getResources().getConfiguration().orientation;
         int cw = rootLayout != null ? rootLayout.getWidth() : 0;
         int ch = rootLayout != null ? rootLayout.getHeight() : 0;
-        int next = CocCocVideoMath.toggledOrientation(cfg, cw, ch);
+        int next = VideoFitMath.toggledOrientation(cfg, cw, ch);
         currentRequestedOrientation = next;
         applyOrientationSafely(next);
         showHud(VeloIcons.stroke(this, VeloIcons.ROTATE, 18, ACCENT),
@@ -997,6 +1051,14 @@ public class VeloCinemaPlayerActivity extends Activity {
             VeloHlsDownloader.startDownload(ctx, url, referer, ua, cookie, title, incognito);
             return;
         }
+        if (VeloYoutubeExtractor.isYoutubeUrl(url)) {
+            VeloYoutubeExtractor.promptAndDownload(ctx, url, title, incognito);
+            return;
+        }
+        if (url.startsWith("https://") || url.startsWith("http://")) {
+            VeloYoutubeExtractor.startDirectVideoDownload(ctx, url, referer, ua, cookie, title, incognito);
+            return;
+        }
         String fileName = VeloVideoSniffer.suggestFileName(url, title);
         try {
             DownloadManager dm = (DownloadManager) ctx.getSystemService(Context.DOWNLOAD_SERVICE);
@@ -1019,6 +1081,7 @@ public class VeloCinemaPlayerActivity extends Activity {
                 new BrowserStorage(ctx.getFilesDir()).recordDownload(
                         new BrowserStorage.DownloadItem(fileName, url, System.currentTimeMillis(), dlId, -1L, ""),
                         incognito);
+                VeloDownloadNotifier.monitorSystemDownload(ctx, dlId, fileName, incognito);
                 Toast.makeText(ctx, "Đang tải xuống: " + fileName, Toast.LENGTH_SHORT).show();
             }
         } catch (RuntimeException e) {
@@ -1135,7 +1198,7 @@ public class VeloCinemaPlayerActivity extends Activity {
     private LinearLayout makeIconTextChip(Drawable icon, String label, boolean accent) {
         LinearLayout box = makeMutableIconTextChip(icon, label);
         if (accent) {
-            box.setBackground(roundedRect(ChromeTheme.LIGHT_ACCENT, dp(16), 0));
+            box.setBackground(roundedRect(VeloTheme.LIGHT_ACCENT, dp(16), 0));
         }
         return box;
     }
@@ -1155,7 +1218,7 @@ public class VeloCinemaPlayerActivity extends Activity {
         tv.setText(label);
         tv.setTextColor(Color.WHITE);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tv.setTypeface(ChromeTheme.medium());
+        tv.setTypeface(VeloTheme.medium());
         tv.setPadding(dp(5), 0, 0, 0);
         box.addView(tv);
         return box;
@@ -1197,6 +1260,7 @@ public class VeloCinemaPlayerActivity extends Activity {
     @Override
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        VeloDnsVpnService.notifyPipModeChanged(this, isInPictureInPictureMode);
         if (isInPictureInPictureMode) {
             uiHandler.removeCallbacks(progressTicker);
             topBar.setVisibility(View.GONE);

@@ -25,6 +25,7 @@ public final class VeloApp extends Application implements Application.ActivityLi
      */
     public static final class DnsForegroundTracker {
         private int mainStartedCount = 0;
+        private boolean pipWindowActive = false;
         private boolean externalProcessForeground = false;
 
         public synchronized boolean onMainActivityStarted() {
@@ -40,13 +41,19 @@ public final class VeloApp extends Application implements Application.ActivityLi
             return !isDnsAllowedInForeground();
         }
 
+        /** A visible PiP window keeps the app effectively foreground for DNS purposes. */
+        public synchronized boolean onPipModeChanged(boolean inPip) {
+            pipWindowActive = inPip;
+            return isDnsAllowedInForeground();
+        }
+
         public synchronized boolean setExternalProcessForeground(boolean foreground) {
             externalProcessForeground = foreground;
             return isDnsAllowedInForeground();
         }
 
         public synchronized boolean isDnsAllowedInForeground() {
-            return mainStartedCount > 0 || externalProcessForeground;
+            return mainStartedCount > 0 || pipWindowActive || externalProcessForeground;
         }
     }
 
@@ -69,6 +76,23 @@ public final class VeloApp extends Application implements Application.ActivityLi
 
     public static boolean isAppInForeground() {
         return TRACKER.isDnsAllowedInForeground();
+    }
+
+    public static void onPipModeChanged(Context ctx, boolean inPip) {
+        if (ctx != null && mainAppContext == null) {
+            mainAppContext = ctx.getApplicationContext();
+        }
+        Handler h = ensureHandler();
+        boolean allowed = TRACKER.onPipModeChanged(inPip);
+        if (allowed) {
+            h.removeCallbacks(STOP_DNS_IF_BACKGROUND);
+            if (ctx != null) {
+                VeloDnsVpnService.ensureStartedOnLaunch(ctx.getApplicationContext());
+            }
+        } else {
+            h.removeCallbacks(STOP_DNS_IF_BACKGROUND);
+            h.postDelayed(STOP_DNS_IF_BACKGROUND, DNS_BACKGROUND_STOP_DELAY_MS);
+        }
     }
 
     public static void onExternalProcessForegroundChanged(Context ctx, boolean foreground) {
@@ -103,9 +127,16 @@ public final class VeloApp extends Application implements Application.ActivityLi
         incognitoProcess = detectIncognitoProcess(this);
         if (!incognitoProcess) {
             mainAppContext = getApplicationContext();
+            if (VeloConfig.migrateDnsToOptIn(this)) {
+                VeloDnsVpnService.stopService(this);
+            }
         }
         ensureHandler();
         registerActivityLifecycleCallbacks(this);
+        // Start parsing the ad-block lists immediately (in the background) instead of waiting for the
+        // browser activity, so they are ready by the time the first page starts loading.
+        ShieldsEngine.setIncognitoProcess(incognitoProcess);
+        ShieldsEngine.init(this);
     }
 
     private static boolean detectIncognitoProcess(Context ctx) {

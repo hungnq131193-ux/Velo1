@@ -36,10 +36,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Clean Chrome Material 3 bottom sheets & dialogs:
+ * Clean Material 3 bottom sheets & dialogs:
  * Site Info, Bookmarks, History + Clear Browsing Data, Downloads, Settings, and Long-Press Context Menu.
  */
-public final class ChromeSheets {
+public final class VeloSheets {
 
     public interface BrowserActions {
         void openUrlInCurrentTab(String url);
@@ -49,7 +49,7 @@ public final class ChromeSheets {
         void onThemeChanged();
     }
 
-    private ChromeSheets() {
+    private VeloSheets() {
     }
 
     public static void showSiteInfoSheet(final Activity act, final String currentUrl,
@@ -71,43 +71,43 @@ public final class ChromeSheets {
         ImageView lockIc = new ImageView(act);
         lockIc.setImageDrawable(VeloIcons.stroke(act,
                 isHttps ? VeloIcons.LOCK : (isNtp ? VeloIcons.INFO : VeloIcons.WARNING), 21,
-                isHttps ? ChromeTheme.accent(act, incognito) : ChromeTheme.textPrimary(act, incognito)));
-        head.addView(lockIc, new LinearLayout.LayoutParams(ChromeTheme.dp(act, 24), ChromeTheme.dp(act, 24)));
+                isHttps ? VeloTheme.accent(act, incognito) : VeloTheme.textPrimary(act, incognito)));
+        head.addView(lockIc, new LinearLayout.LayoutParams(VeloTheme.dp(act, 24), VeloTheme.dp(act, 24)));
 
         LinearLayout titleCol = new LinearLayout(act);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        titleCol.setPadding(ChromeTheme.dp(act, 12), 0, 0, 0);
+        titleCol.setPadding(VeloTheme.dp(act, 12), 0, 0, 0);
         String statusTitle = isNtp ? "Trang Tab mới Velo"
                 : (isHttps ? "Kết nối an toàn (HTTPS)" : (isLoopback ? "Máy chủ cục bộ (Loopback)" : "Kết nối không mã hóa"));
-        titleCol.addView(ChromeTheme.text(act, statusTitle, 16f, ChromeTheme.textPrimary(act, incognito), true));
-        TextView fullUrlTv = ChromeTheme.text(act, isNtp ? "velo://newtab" : currentUrl, 12f,
-                ChromeTheme.textSecondary(act, incognito), false);
+        titleCol.addView(VeloTheme.text(act, statusTitle, 16f, VeloTheme.textPrimary(act, incognito), true));
+        TextView fullUrlTv = VeloTheme.text(act, isNtp ? "velo://newtab" : currentUrl, 12f,
+                VeloTheme.textSecondary(act, incognito), false);
         fullUrlTv.setMaxLines(2);
         fullUrlTv.setEllipsize(TextUtils.TruncateAt.END);
-        fullUrlTv.setPadding(0, ChromeTheme.dp(act, 2), 0, 0);
+        fullUrlTv.setPadding(0, VeloTheme.dp(act, 2), 0, 0);
         titleCol.addView(fullUrlTv);
         head.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         sheet.addView(head);
 
         if (!isNtp) {
             final String host = UrlClassifier.extractHost(currentUrl);
-            boolean shieldsOn = BraveShieldsEngine.isSiteShieldsEnabled(currentUrl);
-            int blockedHere = BraveShieldsEngine.getSiteBlockedCount(currentUrl);
+            boolean shieldsOn = ShieldsEngine.isSiteShieldsEnabled(currentUrl);
+            int blockedHere = ShieldsEngine.getSiteBlockedCount(currentUrl);
 
             LinearLayout shieldRow = new LinearLayout(act);
             shieldRow.setOrientation(LinearLayout.HORIZONTAL);
             shieldRow.setGravity(Gravity.CENTER_VERTICAL);
-            shieldRow.setPadding(ChromeTheme.dp(act, 12), ChromeTheme.dp(act, 12),
-                    ChromeTheme.dp(act, 12), ChromeTheme.dp(act, 12));
-            shieldRow.setBackground(ChromeTheme.rounded(act, ChromeTheme.surface(act, incognito),
-                    14f, 1, ChromeTheme.divider(act, incognito)));
+            shieldRow.setPadding(VeloTheme.dp(act, 12), VeloTheme.dp(act, 12),
+                    VeloTheme.dp(act, 12), VeloTheme.dp(act, 12));
+            shieldRow.setBackground(VeloTheme.rounded(act, VeloTheme.surface(act, incognito),
+                    14f, 1, VeloTheme.divider(act, incognito)));
 
             LinearLayout sCol = new LinearLayout(act);
             sCol.setOrientation(LinearLayout.VERTICAL);
-            sCol.addView(ChromeTheme.text(act, "Chặn quảng cáo trên " + host, 14.5f,
-                    ChromeTheme.textPrimary(act, incognito), true));
-            sCol.addView(ChromeTheme.text(act, "Đã chặn " + blockedHere + " mục trên tên miền này",
-                    12f, ChromeTheme.textSecondary(act, incognito), false));
+            sCol.addView(VeloTheme.text(act, "Chặn quảng cáo trên " + host, 14.5f,
+                    VeloTheme.textPrimary(act, incognito), true));
+            sCol.addView(VeloTheme.text(act, "Đã chặn " + blockedHere + " mục trên tên miền này",
+                    12f, VeloTheme.textSecondary(act, incognito), false));
             shieldRow.addView(sCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             Switch sw = new Switch(act);
@@ -115,14 +115,14 @@ public final class ChromeSheets {
             sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
                 @Override
                 public void onCheckedChanged(CompoundButton btn, boolean checked) {
-                    BraveShieldsEngine.setSiteShieldsEnabled(act, currentUrl, checked, incognito);
+                    ShieldsEngine.setSiteShieldsEnabled(act, currentUrl, checked, incognito);
                     if (actions != null) actions.reloadCurrentTab();
                 }
             });
             shieldRow.addView(sw);
             LinearLayout.LayoutParams srlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            srlp.topMargin = ChromeTheme.dp(act, 14);
+            srlp.topMargin = VeloTheme.dp(act, 14);
             sheet.addView(shieldRow, srlp);
 
             sheet.addView(sheetActionRow(act, incognito, VeloIcons.COPY, "Sao chép địa chỉ trang", new View.OnClickListener() {
@@ -151,8 +151,7 @@ public final class ChromeSheets {
             }));
         }
 
-        d.setContentView(sheet);
-        d.show();
+        showSheet(d, sheet);
     }
 
     public static void showBookmarksSheet(final Activity act, final boolean incognito,
@@ -162,12 +161,12 @@ public final class ChromeSheets {
         }
         final Dialog d = bottomDialog(act);
         final LinearLayout sheet = sheetRoot(act, incognito);
-        sheet.addView(ChromeTheme.text(act, "Dấu trang", 18f, ChromeTheme.textPrimary(act, incognito), true));
+        sheet.addView(VeloTheme.text(act, "Dấu trang", 18f, VeloTheme.textPrimary(act, incognito), true));
 
         ScrollView scroll = new ScrollView(act);
         final LinearLayout listBox = new LinearLayout(act);
         listBox.setOrientation(LinearLayout.VERTICAL);
-        listBox.setPadding(0, ChromeTheme.dp(act, 10), 0, 0);
+        listBox.setPadding(0, VeloTheme.dp(act, 10), 0, 0);
 
         final Runnable render = new Runnable() {
             @Override
@@ -175,9 +174,9 @@ public final class ChromeSheets {
                 listBox.removeAllViews();
                 List<BrowserStorage.BookmarkItem> items = storage.loadBookmarks();
                 if (items.isEmpty()) {
-                    TextView empty = ChromeTheme.text(act, "Chưa có dấu trang nào đã lưu.", 14f,
-                            ChromeTheme.textSecondary(act, incognito), false);
-                    empty.setPadding(0, ChromeTheme.dp(act, 18), 0, ChromeTheme.dp(act, 18));
+                    TextView empty = VeloTheme.text(act, "Chưa có dấu trang nào đã lưu.", 14f,
+                            VeloTheme.textSecondary(act, incognito), false);
+                    empty.setPadding(0, VeloTheme.dp(act, 18), 0, VeloTheme.dp(act, 18));
                     listBox.addView(empty);
                     return;
                 }
@@ -203,8 +202,7 @@ public final class ChromeSheets {
         scroll.addView(listBox);
         int maxH = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.62f);
         sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH));
-        d.setContentView(sheet);
-        d.show();
+        showSheet(d, sheet);
     }
 
     public static void showHistorySheet(final Activity act, final boolean incognito,
@@ -218,14 +216,14 @@ public final class ChromeSheets {
         LinearLayout top = new LinearLayout(act);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(ChromeTheme.text(act, "Lịch sử duyệt web", 18f,
-                ChromeTheme.textPrimary(act, incognito), true),
+        top.addView(VeloTheme.text(act, "Lịch sử duyệt web", 18f,
+                VeloTheme.textPrimary(act, incognito), true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView clearBtn = ChromeTheme.text(act, "Xóa dữ liệu...", 13.5f,
-                ChromeTheme.accent(act, incognito), true);
-        clearBtn.setPadding(ChromeTheme.dp(act, 10), ChromeTheme.dp(act, 6),
-                ChromeTheme.dp(act, 4), ChromeTheme.dp(act, 6));
+        TextView clearBtn = VeloTheme.text(act, "Xóa dữ liệu...", 13.5f,
+                VeloTheme.accent(act, incognito), true);
+        clearBtn.setPadding(VeloTheme.dp(act, 10), VeloTheme.dp(act, 6),
+                VeloTheme.dp(act, 4), VeloTheme.dp(act, 6));
         clearBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -239,7 +237,7 @@ public final class ChromeSheets {
         ScrollView scroll = new ScrollView(act);
         final LinearLayout listBox = new LinearLayout(act);
         listBox.setOrientation(LinearLayout.VERTICAL);
-        listBox.setPadding(0, ChromeTheme.dp(act, 10), 0, 0);
+        listBox.setPadding(0, VeloTheme.dp(act, 10), 0, 0);
 
         final Runnable render = new Runnable() {
             @Override
@@ -247,9 +245,9 @@ public final class ChromeSheets {
                 listBox.removeAllViews();
                 List<BrowserStorage.HistoryItem> items = storage.loadHistory();
                 if (items.isEmpty()) {
-                    TextView empty = ChromeTheme.text(act, "Lịch sử duyệt web trống.", 14f,
-                            ChromeTheme.textSecondary(act, incognito), false);
-                    empty.setPadding(0, ChromeTheme.dp(act, 18), 0, ChromeTheme.dp(act, 18));
+                    TextView empty = VeloTheme.text(act, "Lịch sử duyệt web trống.", 14f,
+                            VeloTheme.textSecondary(act, incognito), false);
+                    empty.setPadding(0, VeloTheme.dp(act, 18), 0, VeloTheme.dp(act, 18));
                     listBox.addView(empty);
                     return;
                 }
@@ -275,8 +273,7 @@ public final class ChromeSheets {
         scroll.addView(listBox);
         int maxH = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.62f);
         sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH));
-        d.setContentView(sheet);
-        d.show();
+        showSheet(d, sheet);
     }
 
     private static void confirmClearBrowsingData(final Activity act, final BrowserStorage storage,
@@ -294,7 +291,7 @@ public final class ChromeSheets {
                             cm.flush();
                             WebStorage.getInstance().deleteAllData();
                         } catch (RuntimeException e) {
-                            VeloLog.w("ChromeSheets", "Cookie/WebStorage clear warning", e);
+                            VeloLog.w("VeloSheets", "Cookie/WebStorage clear warning", e);
                         }
                         if (actions != null) {
                             actions.clearAllWebViewCaches();
@@ -327,10 +324,10 @@ public final class ChromeSheets {
 
         final Dialog d = bottomDialog(act);
         LinearLayout sheet = sheetRoot(act, incognito);
-        TextView head = ChromeTheme.text(act, targetUrl, 12.5f, ChromeTheme.textSecondary(act, incognito), false);
+        TextView head = VeloTheme.text(act, targetUrl, 12.5f, VeloTheme.textSecondary(act, incognito), false);
         head.setMaxLines(2);
         head.setEllipsize(TextUtils.TruncateAt.END);
-        head.setPadding(0, 0, 0, ChromeTheme.dp(act, 8));
+        head.setPadding(0, 0, 0, VeloTheme.dp(act, 8));
         sheet.addView(head);
 
         sheet.addView(sheetActionRow(act, incognito, VeloIcons.PLUS, "Mở trong tab mới", new View.OnClickListener() {
@@ -377,8 +374,7 @@ public final class ChromeSheets {
             }
         }));
 
-        d.setContentView(sheet);
-        d.show();
+        showSheet(d, sheet);
     }
 
     public static void resolveLinkHrefThenShowMenu(final Activity act, final WebView wv,
@@ -419,68 +415,84 @@ public final class ChromeSheets {
         return dialog;
     }
 
+    /**
+     * Shows a bottom sheet full-width. The window size must be applied after the content is set: with the
+     * DayNight theme the floating dialog decor otherwise falls back to WRAP_CONTENT width and the sheet
+     * collapses into a narrow strip (History / Bookmarks showed only the delete buttons).
+     */
+    private static void showSheet(Dialog d, View sheet) {
+        d.setContentView(sheet, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        d.show();
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+        }
+    }
+
     private static LinearLayout sheetRoot(Context ctx, boolean incognito) {
         LinearLayout sheet = new LinearLayout(ctx);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(ChromeTheme.rounded(ctx, ChromeTheme.surfaceElevated(ctx, incognito),
-                24f, 1, ChromeTheme.divider(ctx, incognito)));
-        int p = ChromeTheme.dp(ctx, 18);
-        sheet.setPadding(p, ChromeTheme.dp(ctx, 12), p, ChromeTheme.dp(ctx, 20));
+        sheet.setBackground(VeloTheme.rounded(ctx, VeloTheme.surfaceElevated(ctx, incognito),
+                24f, 1, VeloTheme.divider(ctx, incognito)));
+        int p = VeloTheme.dp(ctx, 18);
+        sheet.setPadding(p, VeloTheme.dp(ctx, 12), p, VeloTheme.dp(ctx, 20));
 
         View handle = new View(ctx);
-        handle.setBackground(ChromeTheme.rounded(ctx, ChromeTheme.divider(ctx, incognito), 99f, 0, 0));
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ChromeTheme.dp(ctx, 36), ChromeTheme.dp(ctx, 4));
+        handle.setBackground(VeloTheme.rounded(ctx, VeloTheme.divider(ctx, incognito), 99f, 0, 0));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 36), VeloTheme.dp(ctx, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
-        hlp.bottomMargin = ChromeTheme.dp(ctx, 14);
+        hlp.bottomMargin = VeloTheme.dp(ctx, 14);
         sheet.addView(handle, hlp);
         return sheet;
     }
 
     private static View sheetActionRow(Context ctx, boolean incognito, String iconPath,
                                        String label, View.OnClickListener listener) {
-        boolean dark = ChromeTheme.isDark(ctx, incognito);
+        boolean dark = VeloTheme.isDark(ctx, incognito);
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(ChromeTheme.dp(ctx, 48));
-        row.setPadding(ChromeTheme.dp(ctx, 12), ChromeTheme.dp(ctx, 10),
-                ChromeTheme.dp(ctx, 12), ChromeTheme.dp(ctx, 10));
-        row.setBackground(ChromeTheme.ripple(ctx, ChromeTheme.surfaceElevated(ctx, incognito), 12f, dark));
+        row.setMinimumHeight(VeloTheme.dp(ctx, 48));
+        row.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 10),
+                VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 10));
+        row.setBackground(VeloTheme.ripple(ctx, VeloTheme.surfaceElevated(ctx, incognito), 12f, dark));
 
         ImageView ic = new ImageView(ctx);
-        ic.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 20, ChromeTheme.textPrimary(ctx, incognito)));
-        row.addView(ic, new LinearLayout.LayoutParams(ChromeTheme.dp(ctx, 22), ChromeTheme.dp(ctx, 22)));
+        ic.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 20, VeloTheme.textPrimary(ctx, incognito)));
+        row.addView(ic, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 22), VeloTheme.dp(ctx, 22)));
 
-        TextView tv = ChromeTheme.text(ctx, label, 15f, ChromeTheme.textPrimary(ctx, incognito), false);
-        tv.setPadding(ChromeTheme.dp(ctx, 14), 0, 0, 0);
+        TextView tv = VeloTheme.text(ctx, label, 15f, VeloTheme.textPrimary(ctx, incognito), false);
+        tv.setPadding(VeloTheme.dp(ctx, 14), 0, 0, 0);
         row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         row.setOnClickListener(listener);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = ChromeTheme.dp(ctx, 4);
+        lp.topMargin = VeloTheme.dp(ctx, 4);
         row.setLayoutParams(lp);
         return row;
     }
 
     private static View urlItemRow(Context ctx, boolean incognito, String title, String subtitle,
                                    View.OnClickListener openClick, View.OnClickListener deleteClick) {
-        boolean dark = ChromeTheme.isDark(ctx, incognito);
+        boolean dark = VeloTheme.isDark(ctx, incognito);
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(ChromeTheme.dp(ctx, 8), ChromeTheme.dp(ctx, 10),
-                ChromeTheme.dp(ctx, 4), ChromeTheme.dp(ctx, 10));
-        row.setBackground(ChromeTheme.ripple(ctx, ChromeTheme.surfaceElevated(ctx, incognito), 10f, dark));
+        row.setPadding(VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 10),
+                VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 10));
+        row.setBackground(VeloTheme.ripple(ctx, VeloTheme.surfaceElevated(ctx, incognito), 10f, dark));
 
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
-        TextView t1 = ChromeTheme.text(ctx, TextUtils.isEmpty(title) ? subtitle : title,
-                14.5f, ChromeTheme.textPrimary(ctx, incognito), true);
+        TextView t1 = VeloTheme.text(ctx, TextUtils.isEmpty(title) ? subtitle : title,
+                14.5f, VeloTheme.textPrimary(ctx, incognito), true);
         t1.setSingleLine(true);
         t1.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(t1);
-        TextView t2 = ChromeTheme.text(ctx, subtitle, 12f, ChromeTheme.textSecondary(ctx, incognito), false);
+        TextView t2 = VeloTheme.text(ctx, subtitle, 12f, VeloTheme.textSecondary(ctx, incognito), false);
         t2.setSingleLine(true);
         t2.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(t2);
@@ -488,12 +500,12 @@ public final class ChromeSheets {
 
         if (deleteClick != null) {
             ImageView del = new ImageView(ctx);
-            del.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.CLOSE, 17, ChromeTheme.textSecondary(ctx, incognito)));
-            int p = ChromeTheme.dp(ctx, 9);
+            del.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.CLOSE, 17, VeloTheme.textSecondary(ctx, incognito)));
+            int p = VeloTheme.dp(ctx, 9);
             del.setPadding(p, p, p, p);
             del.setContentDescription("Xóa mục");
             del.setOnClickListener(deleteClick);
-            row.addView(del, new LinearLayout.LayoutParams(ChromeTheme.dp(ctx, 36), ChromeTheme.dp(ctx, 36)));
+            row.addView(del, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 36), VeloTheme.dp(ctx, 36)));
         }
         row.setOnClickListener(openClick);
         return row;
@@ -531,7 +543,7 @@ public final class ChromeSheets {
             }
             Toast.makeText(ctx, "Đã xóa cookie & dữ liệu của " + host, Toast.LENGTH_SHORT).show();
         } catch (RuntimeException e) {
-            VeloLog.w("ChromeSheets", "Failed clearing site cookies/storage", e);
+            VeloLog.w("VeloSheets", "Failed clearing site cookies/storage", e);
         }
     }
 
@@ -550,7 +562,7 @@ public final class ChromeSheets {
             s.putExtra(Intent.EXTRA_TEXT, url);
             ctx.startActivity(Intent.createChooser(s, "Chia sẻ liên kết"));
         } catch (ActivityNotFoundException e) {
-            VeloLog.w("ChromeSheets", "Share target unavailable", e);
+            VeloLog.w("VeloSheets", "Share target unavailable", e);
         }
     }
 }

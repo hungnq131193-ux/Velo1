@@ -35,7 +35,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Fullscreen Chrome Material 3 Downloads Manager ("Tệp đã tải xuống"):
+ * Fullscreen Material 3 Downloads Manager ("Tệp đã tải xuống"):
  * properly inset-aware layout, live DownloadManager & HLS merge progress, clean source/size formatting,
  * tap-to-open file, per-item delete, and session-only Incognito downloads support.
  */
@@ -182,9 +182,10 @@ public class VeloDownloadsActivity extends Activity {
 
         Window w = getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        int bg = ChromeTheme.bg(this, incognito);
+        int bg = VeloTheme.bg(this, incognito);
         w.setStatusBarColor(bg);
         w.setNavigationBarColor(bg);
+        VeloTheme.applySystemBars(w, bg, bg, VeloTheme.isDark(this, incognito));
 
         View content = buildContent();
         setContentView(content);
@@ -209,10 +210,10 @@ public class VeloDownloadsActivity extends Activity {
     }
 
     private View buildContent() {
-        boolean dark = ChromeTheme.isDark(this, incognito);
+        boolean dark = VeloTheme.isDark(this, incognito);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(ChromeTheme.bg(this, incognito));
+        root.setBackgroundColor(VeloTheme.bg(this, incognito));
 
         LinearLayout appBar = new LinearLayout(this);
         appBarRef = appBar;
@@ -222,11 +223,11 @@ public class VeloDownloadsActivity extends Activity {
         appBar.setMinimumHeight(dp(56));
 
         ImageView backBtn = new ImageView(this);
-        backBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.BACK, 22, ChromeTheme.textPrimary(this, incognito)));
+        backBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.BACK, 22, VeloTheme.textPrimary(this, incognito)));
         int bp = dp(10);
         backBtn.setPadding(bp, bp, bp, bp);
         backBtn.setContentDescription("Quay lại");
-        backBtn.setBackground(ChromeTheme.ripple(this, Color.TRANSPARENT, 22f, dark));
+        backBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 22f, dark));
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -235,16 +236,16 @@ public class VeloDownloadsActivity extends Activity {
         });
         appBar.addView(backBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
-        TextView title = ChromeTheme.text(this, "Tệp đã tải xuống", 18.5f,
-                ChromeTheme.textPrimary(this, incognito), true);
+        TextView title = VeloTheme.text(this, "Tệp đã tải xuống", 18.5f,
+                VeloTheme.textPrimary(this, incognito), true);
         title.setPadding(dp(6), 0, dp(6), 0);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         appBar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        clearAllBtn = ChromeTheme.text(this, "Xóa DS", 13f, ChromeTheme.textSecondary(this, incognito), true);
+        clearAllBtn = VeloTheme.text(this, "Xóa DS", 13f, VeloTheme.textSecondary(this, incognito), true);
         clearAllBtn.setPadding(dp(10), dp(8), dp(10), dp(8));
-        clearAllBtn.setBackground(ChromeTheme.ripple(this, Color.TRANSPARENT, 16f, dark));
+        clearAllBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 16f, dark));
         clearAllBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -253,9 +254,9 @@ public class VeloDownloadsActivity extends Activity {
         });
         appBar.addView(clearAllBtn);
 
-        TextView folderBtn = ChromeTheme.text(this, "Thư mục", 13.5f, ChromeTheme.accent(this, incognito), true);
+        TextView folderBtn = VeloTheme.text(this, "Thư mục", 13.5f, VeloTheme.accent(this, incognito), true);
         folderBtn.setPadding(dp(10), dp(8), dp(10), dp(8));
-        folderBtn.setBackground(ChromeTheme.ripple(this, Color.TRANSPARENT, 16f, dark));
+        folderBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 16f, dark));
         folderBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -266,7 +267,7 @@ public class VeloDownloadsActivity extends Activity {
         root.addView(appBar);
 
         View divider = new View(this);
-        divider.setBackgroundColor(ChromeTheme.divider(this, incognito));
+        divider.setBackgroundColor(VeloTheme.divider(this, incognito));
         root.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
         ScrollView scroll = new ScrollView(this);
@@ -278,12 +279,12 @@ public class VeloDownloadsActivity extends Activity {
         body.setPadding(dp(16), dp(14), dp(16), dp(28));
 
         if (incognito) {
-            TextView incNote = ChromeTheme.text(this,
+            TextView incNote = VeloTheme.text(this,
                     "Danh sách tải xuống trong phiên ẩn danh sẽ tự xóa khỏi lịch sử ứng dụng khi đóng ẩn danh.",
-                    12f, ChromeTheme.textSecondary(this, true), false);
+                    12f, VeloTheme.textSecondary(this, true), false);
             incNote.setPadding(dp(12), dp(10), dp(12), dp(10));
-            incNote.setBackground(ChromeTheme.rounded(this, ChromeTheme.surface(this, true),
-                    12f, 1, ChromeTheme.divider(this, true)));
+            incNote.setBackground(VeloTheme.rounded(this, VeloTheme.surface(this, true),
+                    12f, 1, VeloTheme.divider(this, true)));
             LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             nlp.bottomMargin = dp(10);
@@ -313,18 +314,18 @@ public class VeloDownloadsActivity extends Activity {
 
             ImageView ic = new ImageView(this);
             ic.setImageDrawable(VeloIcons.chipLayer(this, VeloIcons.DOWNLOAD, 56, 14,
-                    ChromeTheme.accent(this, incognito), ChromeTheme.accentSoft(this, incognito)));
+                    VeloTheme.accent(this, incognito), VeloTheme.accentSoft(this, incognito)));
             emptyBox.addView(ic, new LinearLayout.LayoutParams(dp(56), dp(56)));
 
-            TextView t1 = ChromeTheme.text(this, "Chưa có tệp tải xuống nào", 16f,
-                    ChromeTheme.textPrimary(this, incognito), true);
+            TextView t1 = VeloTheme.text(this, "Chưa có tệp tải xuống nào", 16f,
+                    VeloTheme.textPrimary(this, incognito), true);
             t1.setGravity(Gravity.CENTER);
             t1.setPadding(0, dp(16), 0, dp(6));
             emptyBox.addView(t1);
 
-            TextView t2 = ChromeTheme.text(this,
+            TextView t2 = VeloTheme.text(this,
                     "Các tệp, hình ảnh và video bạn tải về sẽ hiển thị đầy đủ tại đây.",
-                    13f, ChromeTheme.textSecondary(this, incognito), false);
+                    13f, VeloTheme.textSecondary(this, incognito), false);
             t2.setGravity(Gravity.CENTER);
             emptyBox.addView(t2);
 
@@ -336,7 +337,7 @@ public class VeloDownloadsActivity extends Activity {
         boolean anyRunning = false;
         SimpleDateFormat fmt = new SimpleDateFormat("HH:mm dd/MM", Locale.ROOT);
         DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-        boolean dark = ChromeTheme.isDark(this, incognito);
+        boolean dark = VeloTheme.isDark(this, incognito);
 
         for (int i = 0; i < items.size(); i++) {
             final BrowserStorage.DownloadItem it = items.get(i);
@@ -356,7 +357,7 @@ public class VeloDownloadsActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(12), dp(10), dp(12));
-        card.setBackground(ChromeTheme.ripple(this, ChromeTheme.surface(this, incognito), 14f, dark));
+        card.setBackground(VeloTheme.ripple(this, VeloTheme.surface(this, incognito), 14f, dark));
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -364,21 +365,21 @@ public class VeloDownloadsActivity extends Activity {
 
         ImageView badge = new ImageView(this);
         badge.setImageDrawable(VeloIcons.chipLayer(this, pickIconForFile(it.fileName), 40, 10,
-                ChromeTheme.accent(this, incognito), ChromeTheme.accentSoft(this, incognito)));
+                VeloTheme.accent(this, incognito), VeloTheme.accentSoft(this, incognito)));
         row.addView(badge, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(12), 0, dp(6), 0);
 
-        TextView nameTv = ChromeTheme.text(this, it.fileName, 14.5f,
-                ChromeTheme.textPrimary(this, incognito), true);
+        TextView nameTv = VeloTheme.text(this, it.fileName, 14.5f,
+                VeloTheme.textPrimary(this, incognito), true);
         nameTv.setMaxLines(2);
         nameTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         col.addView(nameTv);
 
-        TextView subTv = ChromeTheme.text(this, subtitle, 12f,
-                ChromeTheme.textSecondary(this, incognito), false);
+        TextView subTv = VeloTheme.text(this, subtitle, 12f,
+                VeloTheme.textSecondary(this, incognito), false);
         subTv.setMaxLines(2);
         subTv.setEllipsize(TextUtils.TruncateAt.END);
         subTv.setPadding(0, dp(3), 0, 0);
@@ -388,11 +389,11 @@ public class VeloDownloadsActivity extends Activity {
 
         ImageView delBtn = new ImageView(this);
         delBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.CLOSE, 18,
-                ChromeTheme.textSecondary(this, incognito)));
+                VeloTheme.textSecondary(this, incognito)));
         int p = dp(9);
         delBtn.setPadding(p, p, p, p);
         delBtn.setContentDescription("Xóa khỏi danh sách");
-        delBtn.setBackground(ChromeTheme.ripple(this, Color.TRANSPARENT, 18f, dark));
+        delBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 18f, dark));
         delBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -412,7 +413,7 @@ public class VeloDownloadsActivity extends Activity {
             } else {
                 bar.setIndeterminate(true);
             }
-            int acc = ChromeTheme.accent(this, incognito);
+            int acc = VeloTheme.accent(this, incognito);
             if (bar.getProgressDrawable() != null) {
                 bar.getProgressDrawable().setColorFilter(acc, PorterDuff.Mode.SRC_IN);
             }
@@ -468,9 +469,10 @@ public class VeloDownloadsActivity extends Activity {
                 m.sizeBytes = hs.downloadedBytes > 0L ? hs.downloadedBytes : m.sizeBytes;
                 if (hs.running) {
                     m.activelyRunning = true;
+                    boolean ytTask = VeloYoutubeExtractor.isYoutubeUrl(it.sourceUrl);
                     if (hs.totalSegments > 0) {
                         m.progressPercent = Math.min(99, (hs.completedSegments * 100) / hs.totalSegments);
-                        m.statusText = "Đang ghép video " + m.progressPercent + "%";
+                        m.statusText = (ytTask ? "Đang tải video " : "Đang ghép video ") + m.progressPercent + "%";
                     } else {
                         m.statusText = "Đang chuẩn bị luồng video...";
                     }
@@ -621,6 +623,6 @@ public class VeloDownloadsActivity extends Activity {
     }
 
     private int dp(float v) {
-        return ChromeTheme.dp(this, v);
+        return VeloTheme.dp(this, v);
     }
 }

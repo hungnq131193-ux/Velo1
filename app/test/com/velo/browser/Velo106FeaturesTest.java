@@ -24,30 +24,30 @@ public class Velo106FeaturesTest {
     }
 
     private static void testPreUpdatedAdblockRulesAndInstallSyncPolicy() throws Exception {
-        assert BraveShieldsEngine.BUNDLED_RULES_TIMESTAMP_MS >= 1765000000000L
+        assert ShieldsEngine.BUNDLED_RULES_TIMESTAMP_MS >= 1765000000000L
                 : "Bundled ruleset must carry pre-updated epoch timestamp";
 
         // Fresh install (lastSyncedVCode == 0) -> auto sync
-        assert BraveShieldsEngine.shouldAutoSyncOnInstall(10006, 0, 0L, 1_000_000L);
+        assert ShieldsEngine.shouldAutoSyncOnInstall(10006, 0, 0L, 1_000_000L);
         // App upgrade (10005 -> 10006) -> auto sync
-        assert BraveShieldsEngine.shouldAutoSyncOnInstall(10006, 10005, 999_000L, 1_000_000L);
+        assert ShieldsEngine.shouldAutoSyncOnInstall(10006, 10005, 999_000L, 1_000_000L);
         // Same version synced recently -> skip to save battery
-        assert !BraveShieldsEngine.shouldAutoSyncOnInstall(10006, 10006, 900_000L, 1_000_000L);
+        assert !ShieldsEngine.shouldAutoSyncOnInstall(10006, 10006, 900_000L, 1_000_000L);
         // Same version but > 7 days old -> refresh
-        assert BraveShieldsEngine.shouldAutoSyncOnInstall(
+        assert ShieldsEngine.shouldAutoSyncOnInstall(
                 10006, 10006, 1_000_000L, 1_000_000L + 8L * 86_400_000L);
 
-        File realAsset = new File("app/assets/brave_shields_rules.txt");
+        File realAsset = new File("app/assets/shields_rules.txt");
         if (!realAsset.isFile()) {
-            realAsset = new File("/opt/openclaw/velo-browser/app/assets/brave_shields_rules.txt");
+            realAsset = new File("/opt/openclaw/velo-browser/app/assets/shields_rules.txt");
         }
         assert realAsset.isFile();
-        BraveShieldsMatcher prod = new BraveShieldsMatcher();
+        ShieldsMatcher prod = new ShieldsMatcher();
         try (FileInputStream fis = new FileInputStream(realAsset)) {
             prod.loadRulesFromStream(fis, true);
         }
         assert prod.getRuleCount() >= 7500
-                : "Pre-updated bundled Brave + ABPVN ruleset must have >= 7500 active rules, got " + prod.getRuleCount();
+                : "Pre-updated bundled standard + ABPVN ruleset must have >= 7500 active rules, got " + prod.getRuleCount();
         // Essential CDNs and Vietnamese news must remain unblocked
         assert !prod.shouldBlock("https://www.gstatic.com/ charts/loader.js".replace(" ", ""), "https://news.vn/", false, true);
         assert !prod.shouldBlock("https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.js", "https://app.vn/", false, true);
@@ -76,6 +76,16 @@ public class Velo106FeaturesTest {
         // Closing Incognito while main process is 0 stops DNS
         tracker.setExternalProcessForeground(false);
         assert !tracker.isDnsAllowedInForeground() : "All Velo windows backgrounded must stop DNS";
+
+        // A visible PiP window keeps DNS (and page loads) alive while the app is on the home screen
+        tracker.onPipModeChanged(true);
+        assert tracker.isDnsAllowedInForeground() : "PiP window must count as foreground for DNS";
+        tracker.onPipModeChanged(false);
+        assert !tracker.isDnsAllowedInForeground() : "Leaving PiP with no foreground window must stop DNS";
+        tracker.onPipModeChanged(true);
+        tracker.onPipModeChanged(true);
+        tracker.onPipModeChanged(false);
+        assert !tracker.isDnsAllowedInForeground() : "PiP flag must be idempotent, not a counter";
     }
 
     private static void testVideoSnifferAndHlsParserFix() {
@@ -136,25 +146,25 @@ public class Velo106FeaturesTest {
     }
 
     private static void testPullToRefreshGestureMath() {
-        assert ChromeSwipeRefreshLayout.computeDragOffsetPx(12f, 24f, 280f) == 0f;
-        float mid = ChromeSwipeRefreshLayout.computeDragOffsetPx(184f, 24f, 280f);
-        float far = ChromeSwipeRefreshLayout.computeDragOffsetPx(500f, 24f, 280f);
+        assert PullToRefreshLayout.computeDragOffsetPx(12f, 24f, 280f) == 0f;
+        float mid = PullToRefreshLayout.computeDragOffsetPx(184f, 24f, 280f);
+        float far = PullToRefreshLayout.computeDragOffsetPx(500f, 24f, 280f);
         assert mid > 40f && mid < 160f : "Pull offset must be damped: " + mid;
         assert far > mid && far <= 280f : "Pull offset must cap at maxOffsetPx: " + far;
 
         // Multi-touch (pinch zoom) must NEVER trigger pull-to-refresh
-        assert !ChromeSwipeRefreshLayout.isEligibleVerticalPull(2f, 80f, 20f, 2, false, false);
+        assert !PullToRefreshLayout.isEligibleVerticalPull(2f, 80f, 20f, 2, false, false);
         // Page scrolled down (childCanScrollUp == true) must NEVER trigger pull-to-refresh
-        assert !ChromeSwipeRefreshLayout.isEligibleVerticalPull(2f, 80f, 20f, 1, false, true);
+        assert !PullToRefreshLayout.isEligibleVerticalPull(2f, 80f, 20f, 1, false, true);
         // Gesture that scrolled upward first must NEVER trigger pull-to-refresh on reverse
-        assert !ChromeSwipeRefreshLayout.isEligibleVerticalPull(2f, 80f, 20f, 1, true, false);
+        assert !PullToRefreshLayout.isEligibleVerticalPull(2f, 80f, 20f, 1, true, false);
         // Horizontal swipe must NEVER trigger pull-to-refresh
-        assert !ChromeSwipeRefreshLayout.isEligibleVerticalPull(75f, 80f, 20f, 1, false, false);
+        assert !PullToRefreshLayout.isEligibleVerticalPull(75f, 80f, 20f, 1, false, false);
         // Clean single-finger downward pull at top of page MUST be eligible
-        assert ChromeSwipeRefreshLayout.isEligibleVerticalPull(6f, 45f, 20f, 1, false, false);
+        assert PullToRefreshLayout.isEligibleVerticalPull(6f, 45f, 20f, 1, false, false);
 
-        assert !ChromeSwipeRefreshLayout.shouldTriggerRefresh(95f, 110f);
-        assert ChromeSwipeRefreshLayout.shouldTriggerRefresh(110f, 110f);
+        assert !PullToRefreshLayout.shouldTriggerRefresh(95f, 110f);
+        assert PullToRefreshLayout.shouldTriggerRefresh(110f, 110f);
     }
 
     private static void testDownloadsStorageIncognitoAndFormatting() throws Exception {
@@ -284,8 +294,8 @@ public class Velo106FeaturesTest {
     }
 
     private static void testBatteryOptimizationContracts() {
-        String scriptlet = BraveScriptlets.buildPageScriptletSource(true);
-        assert scriptlet.contains("MutationObserver") : "YouTube ad skipper must be event-driven via MutationObserver";
+        String scriptlet = ShieldsScriptlets.buildPageScriptletSource(true);
+        assert scriptlet.contains("MutationObserver") : "YouTube ad skipper must be event-driven with MutationObserver";
         assert !scriptlet.contains("setInterval(") : "Eternal 500ms setInterval polling must be eliminated for battery savings";
 
         // Global WebView timer freezing only when no PiP, no fullscreen video, and no background audio playing

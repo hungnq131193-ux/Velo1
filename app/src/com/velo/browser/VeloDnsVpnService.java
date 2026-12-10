@@ -35,6 +35,8 @@ public class VeloDnsVpnService extends VpnService {
     public static final String ACTION_STOP = "com.velo.browser.action.STOP_DNS_VPN";
     public static final String ACTION_EXT_FOREGROUND = "com.velo.browser.action.EXT_FG_DNS_VPN";
     public static final String ACTION_EXT_BACKGROUND = "com.velo.browser.action.EXT_BG_DNS_VPN";
+    public static final String ACTION_PIP_ENTER = "com.velo.browser.action.PIP_ENTER_DNS_VPN";
+    public static final String ACTION_PIP_EXIT = "com.velo.browser.action.PIP_EXIT_DNS_VPN";
 
     private static final String TUN_ADDR = "10.215.173.1";
     private static final String VIRTUAL_DNS = "10.215.173.2";
@@ -209,6 +211,20 @@ public class VeloDnsVpnService extends VpnService {
         }
     }
 
+    /** A visible PiP window counts as foreground so Secure DNS (and page loads) survive in PiP. */
+    public static void notifyPipModeChanged(Context ctx, boolean inPip) {
+        if (ctx == null) {
+            return;
+        }
+        try {
+            Intent svc = new Intent(ctx, VeloDnsVpnService.class)
+                    .setAction(inPip ? ACTION_PIP_ENTER : ACTION_PIP_EXIT);
+            ctx.startService(svc);
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "PiP DNS foreground signal skipped", e);
+        }
+    }
+
     public static void onBrowserDestroy(Activity activity) {
         if (activity != null && activity.isFinishing() && !VeloApp.isAppInForeground()) {
             stopService(activity);
@@ -236,6 +252,13 @@ public class VeloDnsVpnService extends VpnService {
             VeloApp.onExternalProcessForegroundChanged(this, true);
         } else if (ACTION_EXT_BACKGROUND.equals(action)) {
             VeloApp.onExternalProcessForegroundChanged(this, false);
+            if (!VeloApp.isAppInForeground()) {
+                teardown();
+                stopSelf();
+            }
+            return START_NOT_STICKY;
+        } else if (ACTION_PIP_ENTER.equals(action) || ACTION_PIP_EXIT.equals(action)) {
+            VeloApp.onPipModeChanged(this, ACTION_PIP_ENTER.equals(action));
             if (!VeloApp.isAppInForeground()) {
                 teardown();
                 stopSelf();
