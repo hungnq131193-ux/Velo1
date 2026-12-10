@@ -17,7 +17,9 @@ import java.net.InetAddress;
 import java.net.Socket;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -31,6 +33,8 @@ public class VeloDnsVpnService extends VpnService {
     public static final String ACTION_START = "com.velo.browser.action.START_DNS_VPN";
     public static final String ACTION_RELOAD = "com.velo.browser.action.RELOAD_DNS_VPN";
     public static final String ACTION_STOP = "com.velo.browser.action.STOP_DNS_VPN";
+    public static final String ACTION_EXT_FOREGROUND = "com.velo.browser.action.EXT_FG_DNS_VPN";
+    public static final String ACTION_EXT_BACKGROUND = "com.velo.browser.action.EXT_BG_DNS_VPN";
 
     private static final String TUN_ADDR = "10.215.173.1";
     private static final String VIRTUAL_DNS = "10.215.173.2";
@@ -186,8 +190,27 @@ public class VeloDnsVpnService extends VpnService {
         return SecureDnsConfig.opportunisticOrDefaultForDnsIp(null);
     }
 
+    public static void notifyExternalProcessForeground(Context ctx, boolean foreground) {
+        if (ctx == null) {
+            return;
+        }
+        if (foreground && (!VeloConfig.isDnsEnabled(ctx) || !isVpnPermissionGranted(ctx))) {
+            return;
+        }
+        if (!foreground && !VeloConfig.isDnsEnabled(ctx)) {
+            return;
+        }
+        try {
+            Intent svc = new Intent(ctx, VeloDnsVpnService.class)
+                    .setAction(foreground ? ACTION_EXT_FOREGROUND : ACTION_EXT_BACKGROUND);
+            ctx.startService(svc);
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "Cross-process DNS foreground signal skipped", e);
+        }
+    }
+
     public static void onBrowserDestroy(Activity activity) {
-        if (activity != null && activity.isFinishing()) {
+        if (activity != null && activity.isFinishing() && !VeloApp.isAppInForeground()) {
             stopService(activity);
         }
     }
@@ -209,7 +232,17 @@ public class VeloDnsVpnService extends VpnService {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : ACTION_START;
-        if (ACTION_STOP.equals(action) || !VeloConfig.isDnsEnabled(this)) {
+        if (ACTION_EXT_FOREGROUND.equals(action)) {
+            VeloApp.onExternalProcessForegroundChanged(this, true);
+        } else if (ACTION_EXT_BACKGROUND.equals(action)) {
+            VeloApp.onExternalProcessForegroundChanged(this, false);
+            if (!VeloApp.isAppInForeground()) {
+                teardown();
+                stopSelf();
+            }
+            return START_NOT_STICKY;
+        }
+        if (ACTION_STOP.equals(action) || !VeloConfig.isDnsEnabled(this) || !VeloApp.isAppInForeground()) {
             teardown();
             stopSelf();
             return START_NOT_STICKY;
@@ -222,10 +255,10 @@ public class VeloDnsVpnService extends VpnService {
         }
         if (ACTION_RELOAD.equals(action) && RUNNING.get()) {
             reloadClient(ep);
-            return START_STICKY;
+            return START_NOT_STICKY;
         }
         startTunnelIfNeeded(ep);
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     private synchronized void reloadClient(SecureDnsConfig.Endpoint ep) {
@@ -278,7 +311,12 @@ public class VeloDnsVpnService extends VpnService {
             }
             this.tunInterface = pfd;
             this.dohClient = createProtectedClient(ep);
-            this.resolverPool = Executors.newFixedThreadPool(4);
+            ThreadPoolExecutor pool = new ThreadPoolExecutor(
+                    2, 4, 20L, TimeUnit.SECONDS,
+                    new LinkedBlockingQueue<Runnable>(64),
+                    new ThreadPoolExecutor.DiscardOldestPolicy());
+            pool.allowCoreThreadTimeOut(true);
+            this.resolverPool = pool;
             ACTIVE_PROVIDER_LABEL = ep.label;
             RUNNING.set(true);
 
@@ -371,6 +409,15 @@ public class VeloDnsVpnService extends VpnService {
             }
             tunInterface = null;
         }
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        if (!VeloApp.isAppInForeground()) {
+            teardown();
+            stopSelf();
+        }
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override

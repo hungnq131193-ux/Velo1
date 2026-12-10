@@ -5,7 +5,7 @@ import android.content.Context;
 /**
  * Page-level Brave Shields scriptlets:
  * 1. Clean URLs (strips fbclid, gclid, utm_*, mc_eid, igshid via history.replaceState)
- * 2. YouTube Mobile video ad auto-skip & promoted feed renderer cleanup
+ * 2. Event-driven YouTube Mobile video ad auto-skip (MutationObserver, zero setInterval polling!)
  */
 public final class BraveScriptlets {
 
@@ -16,7 +16,10 @@ public final class BraveScriptlets {
         if (ctx == null || !VeloConfig.isBraveShieldsEnabled(ctx)) {
             return "";
         }
-        boolean cleanUrls = VeloConfig.isBraveCleanUrlsEnabled(ctx);
+        return buildPageScriptletSource(VeloConfig.isBraveCleanUrlsEnabled(ctx));
+    }
+
+    public static String buildPageScriptletSource(boolean cleanUrls) {
         return "(function(){"
                 + "if(window.__veloShieldBooted)return;window.__veloShieldBooted=true;"
                 + "var host=(location.hostname||'').toLowerCase();"
@@ -37,13 +40,22 @@ public final class BraveScriptlets {
                 + "document.adoptedStyleSheets=document.adoptedStyleSheets.concat([ys]);ytOk=true;}}catch(e){}"
                 + "if(!ytOk){var ytCss=document.createElement('style');ytCss.textContent=ytRule;"
                 + "var yr=document.head||document.documentElement;if(yr)yr.appendChild(ytCss);}"
-                + "setInterval(function(){try{"
+                + "function skipYtAd(){try{"
                 + "var player=document.querySelector('#movie_player.ad-showing,.html5-video-player.ad-showing');"
                 + "if(!player)return;"
                 + "var btn=document.querySelector('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button');"
                 + "if(btn)btn.click();"
                 + "var v=player.querySelector('video');if(v&&v.duration>0&&v.duration<180){v.muted=true;v.currentTime=v.duration;}"
-                + "}catch(e){}},500);"
+                + "}catch(e){}}"
+                + "var observedPlayer=null;"
+                + "function attachYtObserver(){try{"
+                + "var p=document.querySelector('#movie_player,.html5-video-player');"
+                + "if(p&&p!==observedPlayer){observedPlayer=p;"
+                + "new MutationObserver(skipYtAd).observe(p,{attributes:true,attributeFilter:['class']});"
+                + "skipYtAd();}}catch(e){}}"
+                + "attachYtObserver();"
+                + "document.addEventListener('loadeddata',function(){attachYtObserver();skipYtAd();},true);"
+                + "document.addEventListener('play',function(){attachYtObserver();skipYtAd();},true);"
                 + "}"
                 + "})();";
     }

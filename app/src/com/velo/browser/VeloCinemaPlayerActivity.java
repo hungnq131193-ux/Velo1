@@ -135,10 +135,21 @@ public class VeloCinemaPlayerActivity extends Activity {
     private final Runnable progressTicker = new Runnable() {
         @Override
         public void run() {
+            if (!controlsVisible || touchLocked || isInPipCompat() || videoView == null || !videoView.isPlaying()) {
+                return;
+            }
             updateProgressUi();
-            uiHandler.postDelayed(this, 500L);
+            uiHandler.postDelayed(this, 1000L);
         }
     };
+
+    private void syncProgressTicker() {
+        uiHandler.removeCallbacks(progressTicker);
+        if (controlsVisible && !touchLocked && !isInPipCompat() && videoView != null && videoView.isPlaying()) {
+            updateProgressUi();
+            uiHandler.postDelayed(progressTicker, 1000L);
+        }
+    }
 
     private final Runnable autoHideControls = new Runnable() {
         @Override
@@ -663,8 +674,7 @@ public class VeloCinemaPlayerActivity extends Activity {
                 applyPlaybackSpeed(currentSpeed);
                 updatePlayPauseIcon(true);
                 onVideoDimensionsKnown(mp.getVideoWidth(), mp.getVideoHeight());
-                uiHandler.removeCallbacks(progressTicker);
-                uiHandler.post(progressTicker);
+                syncProgressTicker();
                 scheduleAutoHide();
             }
         });
@@ -685,6 +695,7 @@ public class VeloCinemaPlayerActivity extends Activity {
         videoView.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
             @Override
             public void onCompletion(MediaPlayer mp) {
+                uiHandler.removeCallbacks(progressTicker);
                 updatePlayPauseIcon(false);
                 if (!isInPipCompat()) {
                     setControlsVisible(true);
@@ -791,6 +802,7 @@ public class VeloCinemaPlayerActivity extends Activity {
         }
         if (videoView.isPlaying()) {
             videoView.pause();
+            uiHandler.removeCallbacks(progressTicker);
             updatePlayPauseIcon(false);
             if (!isInPipCompat()) {
                 showHud(VeloIcons.stroke(this, VeloIcons.PAUSE, 18, ACCENT), "Tạm dừng");
@@ -799,6 +811,7 @@ public class VeloCinemaPlayerActivity extends Activity {
             videoView.start();
             applyPlaybackSpeed(currentSpeed);
             updatePlayPauseIcon(true);
+            syncProgressTicker();
             if (!isInPipCompat()) {
                 showHud(VeloIcons.stroke(this, VeloIcons.PLAY, 18, ACCENT), "Tiếp tục");
                 scheduleAutoHide();
@@ -968,14 +981,23 @@ public class VeloCinemaPlayerActivity extends Activity {
             VeloBrowserActivity.saveDataUriDownload(ctx, url, title, incognito);
             return;
         }
-        String lower = url.toLowerCase(Locale.ROOT);
-        String fileName = VeloVideoSniffer.suggestFileName(url, title);
-        if (lower.contains(".m3u8")) {
+        String cookie = null;
+        if (!incognito) {
+            try {
+                cookie = CookieManager.getInstance().getCookie(!TextUtils.isEmpty(referer) ? referer : url);
+            } catch (RuntimeException e) {
+                VeloLog.w(TAG, "Cookie attach skipped", e);
+            }
+        }
+        if (VeloVideoBridge.isKnownHlsStream(url)) {
             ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) {
                 cm.setPrimaryClip(ClipData.newPlainText("HLS Stream URL", url));
             }
+            VeloHlsDownloader.startDownload(ctx, url, referer, ua, cookie, title, incognito);
+            return;
         }
+        String fileName = VeloVideoSniffer.suggestFileName(url, title);
         try {
             DownloadManager dm = (DownloadManager) ctx.getSystemService(Context.DOWNLOAD_SERVICE);
             if (dm != null) {
@@ -989,19 +1011,14 @@ public class VeloCinemaPlayerActivity extends Activity {
                 if (!TextUtils.isEmpty(ua)) {
                     req.addRequestHeader("User-Agent", ua);
                 }
-                if (!incognito) {
-                    try {
-                        String cookie = CookieManager.getInstance().getCookie(!TextUtils.isEmpty(referer) ? referer : url);
-                        if (!TextUtils.isEmpty(cookie)) {
-                            req.addRequestHeader("Cookie", cookie);
-                        }
-                    } catch (RuntimeException e) {
-                        VeloLog.w(TAG, "Cookie attach skipped", e);
-                    }
+                if (!TextUtils.isEmpty(cookie)) {
+                    req.addRequestHeader("Cookie", cookie);
                 }
                 applySafeDownloadDestination(ctx, req, fileName);
-                dm.enqueue(req);
-                new BrowserStorage(ctx.getFilesDir()).recordDownload(fileName, url, System.currentTimeMillis(), incognito);
+                long dlId = dm.enqueue(req);
+                new BrowserStorage(ctx.getFilesDir()).recordDownload(
+                        new BrowserStorage.DownloadItem(fileName, url, System.currentTimeMillis(), dlId, -1L, ""),
+                        incognito);
                 Toast.makeText(ctx, "Đang tải xuống: " + fileName, Toast.LENGTH_SHORT).show();
             }
         } catch (RuntimeException e) {
@@ -1040,6 +1057,7 @@ public class VeloCinemaPlayerActivity extends Activity {
         if (isInPipCompat()) {
             topBar.setVisibility(View.GONE);
             bottomBar.setVisibility(View.GONE);
+            uiHandler.removeCallbacks(progressTicker);
             return;
         }
         controlsVisible = visible;
@@ -1047,8 +1065,10 @@ public class VeloCinemaPlayerActivity extends Activity {
         topBar.setVisibility(vis);
         bottomBar.setVisibility(vis);
         if (visible) {
+            syncProgressTicker();
             scheduleAutoHide();
         } else {
+            uiHandler.removeCallbacks(progressTicker);
             applyImmersiveFullscreen();
         }
     }
@@ -1178,6 +1198,7 @@ public class VeloCinemaPlayerActivity extends Activity {
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         if (isInPictureInPictureMode) {
+            uiHandler.removeCallbacks(progressTicker);
             topBar.setVisibility(View.GONE);
             bottomBar.setVisibility(View.GONE);
             unlockChip.setVisibility(View.GONE);
@@ -1196,8 +1217,15 @@ public class VeloCinemaPlayerActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        syncProgressTicker();
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
+        uiHandler.removeCallbacks(progressTicker);
         if (isInPipCompat()) {
             return;
         }

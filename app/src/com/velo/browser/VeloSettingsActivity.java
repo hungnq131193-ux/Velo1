@@ -63,6 +63,12 @@ public class VeloSettingsActivity extends Activity {
         WindowInsetsApplier.applyHeaderAndBodyInsets(content, appBarRef, bodyRef);
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        VeloUpdateManager.resumePendingInstallIfPermitted(this);
+    }
+
     private View buildContent() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -188,22 +194,32 @@ public class VeloSettingsActivity extends Activity {
                 }));
 
         body.addView(makeActionCard(VeloIcons.DNS, "Sử dụng DNS bảo mật (DoH)",
-                VeloDnsVpnService.getSecureDnsSubtitle(this), new View.OnClickListener() {
+                VeloDnsVpnService.getSecureDnsSubtitle(this) + " • Chỉ chạy khi mở ứng dụng",
+                new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         VeloSecureDnsActivity.launch(VeloSettingsActivity.this);
                     }
                 }));
 
-        String verName = "1.0.5";
-        try {
-            String pkgVer = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-            if (!TextUtils.isEmpty(pkgVer)) {
-                verName = pkgVer;
-            }
-        } catch (RuntimeException | android.content.pm.PackageManager.NameNotFoundException e) {
-            VeloLog.w("VeloSettings", "Package version lookup fallback", e);
-        }
+        body.addView(makeActionCard(VeloIcons.DOWNLOAD, "Tệp đã tải xuống",
+                "Xem và mở các tệp, hình ảnh, video đã tải về", new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        VeloDownloadsActivity.launch(VeloSettingsActivity.this, incognito);
+                    }
+                }));
+
+        String verName = VeloUpdateManager.getCurrentInstalledVersion(this);
+        body.addView(makeActionCard(VeloIcons.REFRESH, "Cập nhật ứng dụng (OTA từ GitHub)",
+                "Phiên bản hiện tại: v" + verName + " • Chạm để kiểm tra bản mới",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        VeloUpdateManager.checkForUpdatesInteractive(VeloSettingsActivity.this);
+                    }
+                }));
+
         TextView about = ChromeTheme.text(this, "Velo Browser " + verName + " • com.velo.browser", 12f,
                 ChromeTheme.textSecondary(this, incognito), false);
         about.setGravity(Gravity.CENTER);

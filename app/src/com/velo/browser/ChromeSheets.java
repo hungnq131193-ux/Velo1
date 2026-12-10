@@ -307,69 +307,7 @@ public final class ChromeSheets {
     }
 
     public static void showDownloadsSheet(final Activity act, boolean incognito, BrowserStorage storage) {
-        if (act == null) {
-            return;
-        }
-        final Dialog d = bottomDialog(act);
-        LinearLayout sheet = sheetRoot(act, incognito);
-
-        LinearLayout top = new LinearLayout(act);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(ChromeTheme.text(act, "Tệp đã tải xuống", 18f,
-                ChromeTheme.textPrimary(act, incognito), true),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView sysBtn = ChromeTheme.text(act, "Mở thư mục", 13.5f,
-                ChromeTheme.accent(act, incognito), true);
-        sysBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                d.dismiss();
-                try {
-                    act.startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));
-                } catch (ActivityNotFoundException e) {
-                    VeloLog.w("ChromeSheets", "System Downloads UI unavailable", e);
-                    Toast.makeText(act, "Tệp được lưu trong thư mục Download của máy", Toast.LENGTH_SHORT).show();
-                }
-            }
-        });
-        top.addView(sysBtn);
-        sheet.addView(top);
-
-        ScrollView scroll = new ScrollView(act);
-        LinearLayout listBox = new LinearLayout(act);
-        listBox.setOrientation(LinearLayout.VERTICAL);
-        listBox.setPadding(0, ChromeTheme.dp(act, 10), 0, 0);
-
-        List<BrowserStorage.DownloadItem> items = storage != null ? storage.loadDownloads() : null;
-        if (items == null || items.isEmpty()) {
-            TextView empty = ChromeTheme.text(act, "Chưa có tệp tải xuống nào.", 14f,
-                    ChromeTheme.textSecondary(act, incognito), false);
-            empty.setPadding(0, ChromeTheme.dp(act, 18), 0, ChromeTheme.dp(act, 18));
-            listBox.addView(empty);
-        } else {
-            SimpleDateFormat fmt = new SimpleDateFormat("HH:mm dd/MM", Locale.ROOT);
-            for (BrowserStorage.DownloadItem it : items) {
-                String sub = fmt.format(new Date(it.timestampMs)) + " • " + UrlClassifier.formatDisplayHost(it.sourceUrl);
-                listBox.addView(urlItemRow(act, incognito, it.fileName, sub, new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        d.dismiss();
-                        try {
-                            act.startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));
-                        } catch (ActivityNotFoundException e) {
-                            VeloLog.w("ChromeSheets", "System Downloads UI unavailable", e);
-                        }
-                    }
-                }, null));
-            }
-        }
-        scroll.addView(listBox);
-        int maxH = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.55f);
-        sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH));
-        d.setContentView(sheet);
-        d.show();
+        VeloDownloadsActivity.launch(act, incognito);
     }
 
     public static void showLongPressMenu(final Activity act, WebView.HitTestResult hit,

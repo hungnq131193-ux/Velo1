@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.6 (2026-12-10)
+
+- **Cập nhật sẵn bộ lọc chặn quảng cáo mới nhất khi cài app (>10.000 quy tắc):** Tích hợp sẵn danh sách quy tắc mới nhất từ `brave/adblock-lists`, `ABPVN` và `Peter Lowe AdServers` kèm dấu thời gian phát hành, đồng thời tự động đồng bộ ngầm bộ lọc lần đầu sau khi cài đặt/nâng cấp ứng dụng khi có mạng.
+- **DNS bảo mật DoH chỉ hoạt động khi mở ứng dụng:** Điều phối vòng đời toàn cục qua `VeloApp` (bao gồm cả tiến trình `:incognito` và cửa sổ PiP) kết hợp `START_NOT_STICKY` + `onTaskRemoved`, tự động bật DNS ngay khi mở Velo và ngắt hoàn toàn tunnel VPN/socket TLS sau 750ms khi thoát ra nền.
+- **Vuốt xuống để làm mới trang (Pull-to-Refresh):** Bổ sung `ChromeSwipeRefreshLayout` thuần Android SDK chuẩn Material 3, chống kích hoạt nhầm khi cuộn trang/phóng to đa điểm/xem video toàn màn hình, không tiêu tốn CPU khi nhàn rỗi.
+- **Sửa triệt để lỗi bắt luồng tải video & ghép luồng HLS:**
+  - Sửa lỗi mất luồng video do đổi URL `history.replaceState` / SPA và mất token cầu nối khi chuyển trang cùng tên miền.
+  - Bắt trọn cả video CDN không có đuôi `.mp4` qua header `Sec-Fetch-Dest: video`, quét bộ nhớ đệm `performance.getEntriesByType('resource')`/iframe, bắt playlist `#EXTM3U` ẩn dưới đuôi `.txt`/API và loại bỏ các mảnh byte-range MSE rác.
+  - Bổ sung bộ tải & ghép phân đoạn HLS thuần Java (`VeloHlsDownloader`, hỗ trợ chọn luồng nét nhất, `fMP4` và giải mã `AES-128`) xuất ra tệp video hoàn chỉnh xem offline thay vì chỉ lưu tệp văn bản `.m3u8`.
+- **Giao diện Tệp đã tải xuống toàn màn hình mới (`VeloDownloadsActivity`):** Khắc phục hoàn toàn lỗi khung trống/vỡ bố cục và chuỗi `data:image/...`; hiển thị tiến trình % thời gian thực, dung lượng tệp, nguồn tải sạch, hỗ trợ chạm mở tệp trực tiếp, xóa từng mục/xóa danh sách và hiển thị tệp tải trong phiên Ẩn danh (tự xóa sạch khi đóng Ẩn danh).
+- **Cập nhật OTA trực tiếp từ GitHub Releases:** Bổ sung trình kiểm tra, tải và xác thực gói cài đặt APK mới nhất từ `hungnq131193-ux/Velo1` ngay trong **Cài đặt → Cập nhật ứng dụng (OTA từ GitHub)** qua `VeloUpdateManager` và `VeloOtaFileProvider`.
+- **Tối ưu tiết kiệm pin tối đa, giữ nguyên 100% tính năng:** Thay vòng lặp `setInterval(500ms)` trên YouTube bằng `MutationObserver` hướng sự kiện (0% CPU nền), tự đóng băng bộ đếm thời gian V8 JS (`pauseTimers`) khi ẩn ứng dụng (vẫn giữ nguyên khi phát âm thanh nền `BgPlay` hoặc `PiP`), tự ngủ đông các tab nền cũ quá 4 WebView, tắt bộ đếm tiến trình Cinema khi ẩn thanh điều khiển và tự thu hồi luồng DNS nhàn rỗi.
+
 ## v1.0.5 (2026-12-10)
 
 - **Chế độ PiP chuẩn chỉ kích hoạt khi video ở chế độ toàn màn hình:** Tắt hoàn toàn tự động PiP trên trang web thường (`setAutoEnterEnabled(false)` và chặn `onUserLeaveHint` khi chưa mở toàn màn hình), loại bỏ triệt để hiện tượng thu nhỏ cả trang web ra màn hình chính. Khi video mở toàn màn hình (`WebChromeClient.onShowCustomView` hoặc trình phát `VeloCinemaPlayerActivity`), nhấn/vuốt ra màn hình chính sẽ tự động vào PiP 100% chỉ còn khung hình video sạch kèm 3 nút điều khiển phát/tua.

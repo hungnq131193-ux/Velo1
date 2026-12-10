@@ -41,12 +41,16 @@ public final class VeloIncognitoActivity extends VeloBrowserActivity {
 
     @Override
     protected void wipeIncognitoAndFinish() {
+        BrowserStorage.clearIncognitoDownloads();
         scrubIncognitoProcessStorage();
         finish();
     }
 
     @Override
     protected void onDestroy() {
+        if (isFinishing()) {
+            BrowserStorage.clearIncognitoDownloads();
+        }
         scrubIncognitoProcessStorage();
         super.onDestroy();
     }

@@ -76,7 +76,6 @@ def main():
     for forbidden in (
         "com.google.android.gms.permission.AD_ID",
         "QUERY_ALL_PACKAGES",
-        "REQUEST_INSTALL_PACKAGES",
         "AppMeasurement",
         "com.google.firebase",
         "mark.via",
@@ -85,6 +84,9 @@ def main():
     assert re.search(r"android:allowBackup\(0x[0-9a-f]+\)=false", xmltree), "allowBackup must be false!"
     assert "networkSecurityConfig" in xmltree, "networkSecurityConfig must be configured!"
     assert ':incognito' in xmltree, "Isolated :incognito process missing from Manifest!"
+    assert "VeloApp" in xmltree, "VeloApp foreground lifecycle controller missing from Manifest!"
+    assert "VeloOtaFileProvider" in xmltree, "VeloOtaFileProvider missing from Manifest!"
+    assert "VeloDownloadsActivity" in xmltree, "VeloDownloadsActivity missing from Manifest!"
     print("[Gate 4/8 PASS] Hardened AndroidManifest verified (allowBackup=false, system TLS trust-anchors, 0 telemetry/Via)")
 
     # Gate 5: Unified launcher icons across all 5 mipmap densities + distinct roundIcon + adaptive v26
@@ -124,6 +126,11 @@ def main():
         b"__veloBridge",
         b"BraveShieldsEngine",
         b"VeloDnsVpnService",
+        b"VeloApp",
+        b"ChromeSwipeRefreshLayout",
+        b"VeloDownloadsActivity",
+        b"VeloUpdateManager",
+        b"VeloHlsDownloader",
     ):
         assert required_sym in dex, f"Missing required symbol in classes.dex: {required_sym!r}"
     print(f"[Gate 6/8 PASS] Pure classes.dex (magic={dex_magic[4:7].decode()}) & Brave Shields ({brave_sz // 1024} KB) verified")

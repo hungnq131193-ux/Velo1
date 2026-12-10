@@ -73,12 +73,30 @@ public final class BrowserStorage {
         public final String fileName;
         public final String sourceUrl;
         public final long timestampMs;
+        public final long systemDownloadId;
+        public final long sizeBytes;
+        public final String localUri;
 
         public DownloadItem(String fileName, String sourceUrl, long timestampMs) {
+            this(fileName, sourceUrl, timestampMs, -1L, -1L, "");
+        }
+
+        public DownloadItem(String fileName, String sourceUrl, long timestampMs,
+                            long systemDownloadId, long sizeBytes, String localUri) {
             this.fileName = safe(fileName);
             this.sourceUrl = safe(sourceUrl);
             this.timestampMs = timestampMs;
+            this.systemDownloadId = systemDownloadId;
+            this.sizeBytes = sizeBytes;
+            this.localUri = safe(localUri);
         }
+    }
+
+    private static final List<DownloadItem> INCOGNITO_DOWNLOADS =
+            Collections.synchronizedList(new ArrayList<DownloadItem>());
+
+    public static void clearIncognitoDownloads() {
+        INCOGNITO_DOWNLOADS.clear();
     }
 
     public static final class DecodedDataUri {
@@ -361,34 +379,156 @@ public final class BrowserStorage {
     }
 
     public synchronized void recordDownload(String fileName, String sourceUrl, long timestampMs, boolean incognito) {
-        if (incognito || baseDir == null) {
+        recordDownload(new DownloadItem(fileName, sourceUrl, timestampMs), incognito);
+    }
+
+    public synchronized void recordDownload(DownloadItem item, boolean incognito) {
+        if (item == null || item.fileName.isEmpty()) {
             return;
         }
-        List<DownloadItem> cur = new ArrayList<DownloadItem>(loadDownloads());
-        cur.add(0, new DownloadItem(fileName, sourceUrl, timestampMs));
-        List<String> lines = new ArrayList<String>();
-        for (int i = 0; i < Math.min(200, cur.size()); i++) {
+        if (incognito) {
+            synchronized (INCOGNITO_DOWNLOADS) {
+                removeMatchingDownload(INCOGNITO_DOWNLOADS, item.timestampMs, item.fileName);
+                INCOGNITO_DOWNLOADS.add(0, item);
+                while (INCOGNITO_DOWNLOADS.size() > 100) {
+                    INCOGNITO_DOWNLOADS.remove(INCOGNITO_DOWNLOADS.size() - 1);
+                }
+            }
+            return;
+        }
+        if (baseDir == null) {
+            return;
+        }
+        List<DownloadItem> cur = new ArrayList<DownloadItem>(loadDownloads(false));
+        removeMatchingDownload(cur, item.timestampMs, item.fileName);
+        cur.add(0, item);
+        saveNormalDownloadsList(cur);
+    }
+
+    public synchronized void updateDownloadCompletion(long timestampMs, String fileName,
+                                                      long finalSizeBytes, String finalLocalUri,
+                                                      boolean incognito) {
+        if (incognito) {
+            synchronized (INCOGNITO_DOWNLOADS) {
+                for (int i = 0; i < INCOGNITO_DOWNLOADS.size(); i++) {
+                    DownloadItem d = INCOGNITO_DOWNLOADS.get(i);
+                    if (d.timestampMs == timestampMs && d.fileName.equals(fileName)) {
+                        INCOGNITO_DOWNLOADS.set(i, new DownloadItem(
+                                d.fileName, d.sourceUrl, d.timestampMs, -1L, finalSizeBytes, finalLocalUri));
+                        return;
+                    }
+                }
+            }
+            return;
+        }
+        if (baseDir == null) {
+            return;
+        }
+        List<DownloadItem> cur = new ArrayList<DownloadItem>(loadDownloads(false));
+        boolean updated = false;
+        for (int i = 0; i < cur.size(); i++) {
             DownloadItem d = cur.get(i);
-            lines.add(enc(d.fileName) + "\t" + enc(d.sourceUrl) + "\t" + d.timestampMs);
+            if (d.timestampMs == timestampMs && d.fileName.equals(fileName)) {
+                cur.set(i, new DownloadItem(
+                        d.fileName, d.sourceUrl, d.timestampMs, -1L, finalSizeBytes, finalLocalUri));
+                updated = true;
+                break;
+            }
+        }
+        if (updated) {
+            saveNormalDownloadsList(cur);
+        }
+    }
+
+    public synchronized void deleteDownloadItem(long timestampMs, String fileName, boolean incognito) {
+        if (incognito) {
+            synchronized (INCOGNITO_DOWNLOADS) {
+                removeMatchingDownload(INCOGNITO_DOWNLOADS, timestampMs, fileName);
+            }
+            return;
+        }
+        if (baseDir == null) {
+            return;
+        }
+        List<DownloadItem> cur = new ArrayList<DownloadItem>(loadDownloads(false));
+        if (removeMatchingDownload(cur, timestampMs, fileName)) {
+            saveNormalDownloadsList(cur);
+        }
+    }
+
+    public synchronized void clearDownloads(boolean incognito) {
+        if (incognito) {
+            clearIncognitoDownloads();
+            return;
+        }
+        if (baseDir == null) {
+            return;
+        }
+        File f = new File(baseDir, "velo_downloads.tsv");
+        if (f.exists() && !f.delete()) {
+            writeLinesAtomic(f, Collections.<String>emptyList());
+        }
+    }
+
+    private static boolean removeMatchingDownload(List<DownloadItem> list, long timestampMs, String fileName) {
+        boolean removed = false;
+        for (int i = list.size() - 1; i >= 0; i--) {
+            DownloadItem d = list.get(i);
+            if (d.timestampMs == timestampMs && d.fileName.equals(fileName)) {
+                list.remove(i);
+                removed = true;
+            }
+        }
+        return removed;
+    }
+
+    private void saveNormalDownloadsList(List<DownloadItem> list) {
+        List<String> lines = new ArrayList<String>();
+        for (int i = 0; i < Math.min(200, list.size()); i++) {
+            DownloadItem d = list.get(i);
+            lines.add(enc(d.fileName) + "\t" + enc(d.sourceUrl) + "\t" + d.timestampMs
+                    + "\t" + d.systemDownloadId + "\t" + d.sizeBytes + "\t" + enc(d.localUri));
         }
         writeLinesAtomic(new File(baseDir, "velo_downloads.tsv"), lines);
     }
 
     public synchronized List<DownloadItem> loadDownloads() {
+        return loadDownloads(false);
+    }
+
+    public synchronized List<DownloadItem> loadDownloads(boolean incognito) {
+        if (incognito) {
+            synchronized (INCOGNITO_DOWNLOADS) {
+                return new ArrayList<DownloadItem>(INCOGNITO_DOWNLOADS);
+            }
+        }
         List<DownloadItem> out = new ArrayList<DownloadItem>();
+        if (baseDir == null) {
+            return out;
+        }
         for (String line : readLines(new File(baseDir, "velo_downloads.tsv"))) {
             String[] p = line.split("\t", -1);
             if (p.length >= 3) {
-                long ts = 0L;
-                try {
-                    ts = Long.parseLong(p[2]);
-                } catch (NumberFormatException e) {
-                    VeloLog.w(TAG, "Invalid download timestamp", e);
-                }
-                out.add(new DownloadItem(dec(p[0]), dec(p[1]), ts));
+                long ts = parseLongOrDefault(p[2], 0L);
+                long dlId = p.length >= 4 ? parseLongOrDefault(p[3], -1L) : -1L;
+                long sz = p.length >= 5 ? parseLongOrDefault(p[4], -1L) : -1L;
+                String uri = p.length >= 6 ? dec(p[5]) : "";
+                out.add(new DownloadItem(dec(p[0]), dec(p[1]), ts, dlId, sz, uri));
             }
         }
         return out;
+    }
+
+    private static long parseLongOrDefault(String s, long fallback) {
+        if (s == null || s.isEmpty()) {
+            return fallback;
+        }
+        try {
+            return Long.parseLong(s.trim());
+        } catch (NumberFormatException e) {
+            VeloLog.w(TAG, "Invalid numeric field in TSV", e);
+            return fallback;
+        }
     }
 
     private static List<String> readLines(File f) {

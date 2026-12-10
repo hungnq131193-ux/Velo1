@@ -49,6 +49,8 @@ public final class ChromeTheme {
     public static final int INCOGNITO_ELEVATED = 0xFF35363A;
 
     private static volatile int forcedThemeMode = 0; // 0=System, 1=Light, 2=Dark
+    private static volatile Typeface cachedRegular;
+    private static volatile Typeface cachedMedium;
 
     private ChromeTheme() {
     }
@@ -131,11 +133,21 @@ public final class ChromeTheme {
     }
 
     public static Typeface regular() {
-        return Typeface.create("sans-serif", Typeface.NORMAL);
+        Typeface tf = cachedRegular;
+        if (tf == null) {
+            tf = Typeface.create("sans-serif", Typeface.NORMAL);
+            cachedRegular = tf;
+        }
+        return tf;
     }
 
     public static Typeface medium() {
-        return Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        Typeface tf = cachedMedium;
+        if (tf == null) {
+            tf = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+            cachedMedium = tf;
+        }
+        return tf;
     }
 
     public static GradientDrawable rounded(Context ctx, int fillColor, float radiusDp, int strokePx, int strokeColor) {

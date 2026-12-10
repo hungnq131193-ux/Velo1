@@ -31,6 +31,11 @@ public final class BraveShieldsEngine {
     private static final String KEY_BYTES_SAVED = "bytes_saved";
     private static final String KEY_DISABLED_SITES = "disabled_sites";
     private static final String KEY_LAST_UPDATE_MS = "last_update_ms";
+    private static final String KEY_LAST_SYNCED_VCODE = "last_synced_vcode";
+
+    /** Epoch timestamp of the pre-updated Brave + ABPVN + AdServer ruleset bundled in assets. */
+    public static final long BUNDLED_RULES_TIMESTAMP_MS = 1796867562859L;
+    private static final long AUTO_SYNC_INTERVAL_MS = 7L * 24L * 3600L * 1000L;
 
     private static final String ASSET_RULES = "brave_shields_rules.txt";
     private static final String LIVE_RULES_FILE = "brave_shields_live.txt";
@@ -39,8 +44,10 @@ public final class BraveShieldsEngine {
     public static final String[] BRAVE_UPDATE_URLS = {
             "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-specific.txt",
             "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-android-specific.txt",
+            "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-unbreak.txt",
             "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/filters-mirror.txt",
-            "https://easylist-downloads.adblockplus.org/abpvn.txt"
+            "https://easylist-downloads.adblockplus.org/abpvn.txt",
+            "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext"
     };
 
     private static final BraveShieldsMatcher MATCHER = new BraveShieldsMatcher();
@@ -88,6 +95,7 @@ public final class BraveShieldsEngine {
                 } finally {
                     INIT_LATCH.countDown();
                 }
+                autoSyncOnInstallIfNeeded(appContext);
             }
         }, "VeloShieldsInit");
         loader.setDaemon(true);
@@ -379,7 +387,59 @@ public final class BraveShieldsEngine {
     }
 
     public static long getLastUpdateTimeMs(Context ctx) {
-        return ctx != null ? statsPrefs(ctx).getLong(KEY_LAST_UPDATE_MS, 0L) : 0L;
+        long saved = ctx != null ? statsPrefs(ctx).getLong(KEY_LAST_UPDATE_MS, 0L) : 0L;
+        return Math.max(BUNDLED_RULES_TIMESTAMP_MS, saved);
+    }
+
+    public static boolean shouldAutoSyncOnInstall(int currentVersionCode, int lastSyncedVersionCode,
+                                                  long lastSyncMs, long nowMs) {
+        if (currentVersionCode > lastSyncedVersionCode) {
+            return true;
+        }
+        return lastSyncMs <= 0L || (nowMs - lastSyncMs) >= AUTO_SYNC_INTERVAL_MS;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static boolean isNetworkConnected(Context ctx) {
+        try {
+            android.net.ConnectivityManager cm =
+                    (android.net.ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) {
+                return false;
+            }
+            android.net.NetworkInfo ni = cm.getActiveNetworkInfo();
+            return ni != null && ni.isConnected();
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "Network state check skipped", e);
+            return false;
+        }
+    }
+
+    private static void autoSyncOnInstallIfNeeded(Context ctx) {
+        if (ctx == null || incognitoProcess || !VeloConfig.isBraveShieldsEnabled(ctx)) {
+            return;
+        }
+        int curVCode = 10006;
+        try {
+            curVCode = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionCode;
+        } catch (RuntimeException | android.content.pm.PackageManager.NameNotFoundException e) {
+            VeloLog.w(TAG, "VersionCode lookup fallback", e);
+        }
+        SharedPreferences sp = statsPrefs(ctx);
+        int lastSyncedVCode = sp.getInt(KEY_LAST_SYNCED_VCODE, 0);
+        long savedMs = sp.getLong(KEY_LAST_UPDATE_MS, 0L);
+        long nowMs = System.currentTimeMillis();
+        if (!shouldAutoSyncOnInstall(curVCode, lastSyncedVCode, savedMs, nowMs) || !isNetworkConnected(ctx)) {
+            return;
+        }
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "Background thread priority skipped", e);
+        }
+        if (updateListsOnlineSync(ctx) > 0) {
+            sp.edit().putInt(KEY_LAST_SYNCED_VCODE, curVCode).apply();
+        }
     }
 
     public static int updateListsOnlineSync(Context ctx) {
@@ -394,7 +454,7 @@ public final class BraveShieldsEngine {
                 conn = (HttpURLConnection) new URL(urlStr).openConnection();
                 conn.setConnectTimeout(7000);
                 conn.setReadTimeout(10000);
-                conn.setRequestProperty("User-Agent", "Velo/1.0.5 Android");
+                conn.setRequestProperty("User-Agent", "Velo/1.0.6 Android");
                 if (conn.getResponseCode() == 200) {
                     try (InputStream in = new BufferedInputStream(conn.getInputStream(), 16384)) {
                         ByteArrayOutputStream baos = new ByteArrayOutputStream();
