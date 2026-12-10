@@ -954,8 +954,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 VeloSecureDnsActivity.launch(this);
                 break;
             case ChromeOverflowMenu.ACTION_SETTINGS:
-                ChromeSheets.showSettingsSheet(this, isIncognitoMode(),
-                        cur != null && !cur.isNtp() ? cur.url : null, this);
+                VeloSettingsActivity.launch(this, isIncognitoMode(),
+                        cur != null && !cur.isNtp() ? cur.url : null);
                 break;
             default:
                 break;

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.4 (2026-12-10)
+
+- **Sửa PiP chỉ còn video, không còn lộ cả trang web:** Cô lập DOM giờ ưu tiên `adoptedStyleSheets` (không bị CSP `style-src` chặn) với fallback `<style>`, tự đặt inline-style toàn màn hình cho thẻ `<video>` (hoạt động cả trong Shadow DOM), duyệt chuỗi tổ tiên xuyên qua shadow root, và chọn đúng thẻ video đang phát khi `activeVid` đã bị gỡ khỏi DOM.
+- **Sửa video bị dừng khi vào/ra PiP:** `document.hidden`/`visibilityState` luôn được spoof về `visible` trong suốt phiên PiP (không phụ thuộc công tắc "Nghe nền"), chặn `visibilitychange`/`pagehide`/`blur` khi `pipVid` đang hoạt động, và tự gọi `play()` lại khi site đã lỡ pause do chuyển trang nền.
+- **Cài đặt toàn màn hình:** Thay bottom sheet cài đặt bằng `VeloSettingsActivity` fullscreen (app bar + scroll) gồm đầy đủ: công cụ tìm kiếm, giao diện, 3 công tắc video/nền/desktop, Shields, DNS bảo mật và phiên bản — không còn bị cắt khi màn hình nhỏ.
+
 ## v1.0.3 (2026-12-09)
 
 - **Kiến trúc mới 100% Native Android Java:** Xóa hoàn toàn mã nguồn/smali `apktool-tree` của Via cũ và toàn bộ thành phần Firebase/AppMeasurement; biên dịch trực tiếp qua `aapt2` + `d8 --min-api 24` khớp `minSdkVersion="24"` (APK siêu nhẹ < 0.5 MB, mở tức thì).

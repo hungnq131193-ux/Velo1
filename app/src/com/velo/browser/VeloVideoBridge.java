@@ -234,13 +234,15 @@ public final class VeloVideoBridge {
         if (immediateForHomeLeave) {
             // On Home gesture, OS requires enterPictureInPictureMode synchronously during onUserLeaveHint;
             // pre-synced sourceRectHint crops immediately to the video box while JS strips surrounding DOM.
-            webView.evaluateJavascript("if(window.__veloEnterOsPip)window.__veloEnterOsPip();", null);
+            webView.evaluateJavascript("if(window.__veloEnterOsPip)window.__veloEnterOsPip("
+                    + (st != null && st.playing) + ");", null);
             doEnterOsPip(act, st, true);
             return;
         }
 
         // On explicit PiP button tap, wait for __veloEnterOsPip() + 1 animation frame so 0% webpage ever flashes!
-        webView.evaluateJavascript("if(window.__veloEnterOsPip)window.__veloEnterOsPip();else false;",
+        webView.evaluateJavascript("if(window.__veloEnterOsPip)window.__veloEnterOsPip("
+                + (st != null && st.playing) + ");else false;",
                 new ValueCallback<String>() {
                     @Override
                     public void onReceiveValue(String value) {
@@ -349,7 +351,8 @@ public final class VeloVideoBridge {
         }
         if (webView != null) {
             if (inPip) {
-                webView.evaluateJavascript("if(window.__veloEnterOsPip)window.__veloEnterOsPip();", null);
+                webView.evaluateJavascript("if(window.__veloEnterOsPip)window.__veloEnterOsPip("
+                        + (st != null && st.playing) + ");", null);
             } else {
                 webView.evaluateJavascript("if(window.__veloExitOsPip)window.__veloExitOsPip();", null);
             }

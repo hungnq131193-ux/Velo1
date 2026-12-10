@@ -296,7 +296,7 @@ public final class BraveShieldsEngine {
                 conn = (HttpURLConnection) new URL(urlStr).openConnection();
                 conn.setConnectTimeout(7000);
                 conn.setReadTimeout(10000);
-                conn.setRequestProperty("User-Agent", "Velo/1.0.3 Android");
+                conn.setRequestProperty("User-Agent", "Velo/1.0.4 Android");
                 if (conn.getResponseCode() == 200) {
                     try (InputStream in = new BufferedInputStream(conn.getInputStream(), 16384)) {
                         ByteArrayOutputStream baos = new ByteArrayOutputStream();

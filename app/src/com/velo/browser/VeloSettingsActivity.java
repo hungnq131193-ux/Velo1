@@ -1,0 +1,282 @@
+package com.velo.browser;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.CompoundButton;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+
+/**
+ * Fullscreen Chrome Material 3 Settings screen ("Cài đặt").
+ */
+public class VeloSettingsActivity extends Activity {
+
+    public static final String EXTRA_INCognito = "incognito";
+    public static final String EXTRA_PAGE_URL = "active_page_url";
+
+    private LinearLayout appBarRef;
+    private LinearLayout bodyRef;
+    private boolean incognito;
+
+    public static void launch(Context ctx, boolean incognito, String activePageUrl) {
+        if (ctx == null) {
+            return;
+        }
+        Intent i = new Intent(ctx, VeloSettingsActivity.class);
+        i.putExtra(EXTRA_INCognito, incognito);
+        if (!TextUtils.isEmpty(activePageUrl)) {
+            i.putExtra(EXTRA_PAGE_URL, activePageUrl);
+        }
+        if (!(ctx instanceof Activity)) {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        ctx.startActivity(i);
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        incognito = getIntent() != null && getIntent().getBooleanExtra(EXTRA_INCognito, false);
+        Window w = getWindow();
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        int bg = ChromeTheme.bg(this, incognito);
+        w.setStatusBarColor(bg);
+        w.setNavigationBarColor(bg);
+
+        View content = buildContent();
+        setContentView(content);
+        WindowInsetsApplier.applyHeaderAndBodyInsets(content, appBarRef, bodyRef);
+    }
+
+    private View buildContent() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(ChromeTheme.bg(this, incognito));
+
+        LinearLayout appBar = new LinearLayout(this);
+        appBarRef = appBar;
+        appBar.setOrientation(LinearLayout.HORIZONTAL);
+        appBar.setGravity(Gravity.CENTER_VERTICAL);
+        appBar.setPadding(dp(6), dp(8), dp(16), dp(8));
+        appBar.setMinimumHeight(dp(56));
+
+        ImageView backBtn = new ImageView(this);
+        backBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.BACK, 22, ChromeTheme.textPrimary(this, incognito)));
+        int bp = dp(10);
+        backBtn.setPadding(bp, bp, bp, bp);
+        backBtn.setContentDescription("Quay lại");
+        backBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                finish();
+            }
+        });
+        appBar.addView(backBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+        TextView title = ChromeTheme.text(this, "Cài đặt", 19f, ChromeTheme.textPrimary(this, incognito), true);
+        title.setPadding(dp(8), 0, 0, 0);
+        appBar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(appBar);
+
+        View divider = new View(this);
+        divider.setBackgroundColor(ChromeTheme.divider(this, incognito));
+        root.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+
+        LinearLayout body = new LinearLayout(this);
+        bodyRef = body;
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(16), dp(16), dp(16), dp(32));
+
+        body.addView(makeActionCard(VeloIcons.SEARCH,
+                "Công cụ tìm kiếm",
+                VeloConfig.SEARCH_LABELS[VeloConfig.getSearchEngineIndex(this)],
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        new AlertDialog.Builder(VeloSettingsActivity.this)
+                                .setTitle("Công cụ tìm kiếm trên thanh địa chỉ")
+                                .setSingleChoiceItems(VeloConfig.SEARCH_LABELS, VeloConfig.getSearchEngineIndex(VeloSettingsActivity.this),
+                                        new DialogInterface.OnClickListener() {
+                                            @Override
+                                            public void onClick(DialogInterface dlg, int which) {
+                                                VeloConfig.setSearchEngineIndex(VeloSettingsActivity.this, which);
+                                                dlg.dismiss();
+                                                recreate();
+                                            }
+                                        })
+                                .show();
+                    }
+                }));
+
+        final String[] themeNames = {"Theo hệ thống", "Sáng", "Tối"};
+        body.addView(makeActionCard(VeloIcons.SUN,
+                "Giao diện",
+                themeNames[Math.max(0, Math.min(2, VeloConfig.getThemeMode(this)))],
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        new AlertDialog.Builder(VeloSettingsActivity.this)
+                                .setTitle("Giao diện")
+                                .setSingleChoiceItems(themeNames, VeloConfig.getThemeMode(VeloSettingsActivity.this),
+                                        new DialogInterface.OnClickListener() {
+                                            @Override
+                                            public void onClick(DialogInterface dlg, int which) {
+                                                VeloConfig.setThemeMode(VeloSettingsActivity.this, which);
+                                                dlg.dismiss();
+                                                recreate();
+                                            }
+                                        })
+                                .show();
+                    }
+                }));
+
+        body.addView(makeSwitchCard("Thanh công cụ nổi trên video",
+                "Hiện nút PiP, thu nhỏ, toàn màn hình khi chạm vào video.",
+                VeloConfig.isVideoBarEnabled(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloConfig.setVideoBarEnabled(VeloSettingsActivity.this, checked);
+                    }
+                }));
+
+        body.addView(makeSwitchCard("Phát âm thanh nền khi tắt màn hình",
+                "Video vẫn phát khi bạn rời ứng dụng.",
+                VeloConfig.isBgPlayEnabled(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloConfig.setBgPlayEnabled(VeloSettingsActivity.this, checked);
+                    }
+                }));
+
+        body.addView(makeSwitchCard("Mặc định mở trang web cho máy tính",
+                "Yêu cầu trang web hiển thị bố cục desktop.",
+                VeloConfig.isDesktopDefault(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloConfig.setDesktopDefault(VeloSettingsActivity.this, checked);
+                    }
+                }));
+
+        body.addView(makeActionCard(VeloIcons.SHIELD, "Chặn quảng cáo & quyền riêng tư",
+                "Quản lý Shields, cookie và trình theo dõi", new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        String url = getIntent() != null ? getIntent().getStringExtra(EXTRA_PAGE_URL) : null;
+                        VeloShieldsActivity.launch(VeloSettingsActivity.this, incognito ? null : url);
+                    }
+                }));
+
+        body.addView(makeActionCard(VeloIcons.DNS, "Sử dụng DNS bảo mật (DoH)",
+                "Mã hóa truy vấn DNS, chống chặn trang", new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        VeloSecureDnsActivity.launch(VeloSettingsActivity.this);
+                    }
+                }));
+
+        TextView about = ChromeTheme.text(this, "Velo Browser 1.0.4 • com.velo.browser", 12f,
+                ChromeTheme.textSecondary(this, incognito), false);
+        about.setGravity(Gravity.CENTER);
+        about.setPadding(0, dp(20), 0, dp(4));
+        body.addView(about);
+
+        scroll.addView(body);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return root;
+    }
+
+    private View makeActionCard(String iconPath, String title, String subtitle,
+                                View.OnClickListener listener) {
+        LinearLayout card = makeCardBox();
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView ic = new ImageView(this);
+        ic.setImageDrawable(VeloIcons.stroke(this, iconPath, 20, ChromeTheme.textPrimary(this, incognito)));
+        card.addView(ic, new LinearLayout.LayoutParams(dp(22), dp(22)));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(14), 0, dp(8), 0);
+        col.addView(ChromeTheme.text(this, title, 15f, ChromeTheme.textPrimary(this, incognito), true));
+        if (!TextUtils.isEmpty(subtitle)) {
+            TextView s = ChromeTheme.text(this, subtitle, 12.5f, ChromeTheme.textSecondary(this, incognito), false);
+            s.setPadding(0, dp(3), 0, 0);
+            col.addView(s);
+        }
+        card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        card.setOnClickListener(listener);
+        card.setLayoutParams(cardLayoutParams());
+        return card;
+    }
+
+    private View makeSwitchCard(String title, String sub, boolean checked,
+                                CompoundButton.OnCheckedChangeListener listener) {
+        LinearLayout card = makeCardBox();
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(ChromeTheme.text(this, title, 15f, ChromeTheme.textPrimary(this, incognito), true));
+        TextView s = ChromeTheme.text(this, sub, 12.5f, ChromeTheme.textSecondary(this, incognito), false);
+        s.setPadding(0, dp(3), dp(8), 0);
+        col.addView(s);
+        card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final Switch sw = new Switch(this);
+        sw.setChecked(checked);
+        sw.setOnCheckedChangeListener(listener);
+        card.addView(sw);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sw.setChecked(!sw.isChecked());
+            }
+        });
+        card.setLayoutParams(cardLayoutParams());
+        return card;
+    }
+
+    private LinearLayout makeCardBox() {
+        LinearLayout card = new LinearLayout(this);
+        int p = dp(16);
+        card.setPadding(p, dp(14), p, dp(14));
+        card.setBackground(ChromeTheme.rounded(this, ChromeTheme.surface(this, incognito),
+                14f, 1, ChromeTheme.divider(this, incognito)));
+        return card;
+    }
+
+    private LinearLayout.LayoutParams cardLayoutParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        return lp;
+    }
+
+    private int dp(float v) {
+        return ChromeTheme.dp(this, v);
+    }
+}
