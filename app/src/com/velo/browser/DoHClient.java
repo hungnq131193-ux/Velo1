@@ -166,19 +166,6 @@ public final class DoHClient {
             }
         }
 
-        if ((answer == null || answer.length < 12) && endpoint.bootstrapIps.length > 0) {
-            for (String ip : endpoint.bootstrapIps) {
-                try {
-                    answer = queryUdp(ip, dnsQuery);
-                    if (answer != null && answer.length >= 12) {
-                        break;
-                    }
-                } catch (IOException e) {
-                    VeloLog.w(TAG, "UDP fallback error on " + ip, e);
-                }
-            }
-        }
-
         if (answer != null && answer.length >= 12) {
             if (key != null && (answer[3] & 0x0F) == 0) {
                 putCached(key, answer);
@@ -267,20 +254,30 @@ public final class DoHClient {
 
     private SSLSocket openProtectedTlsSocket(String ipLiteral, int port) throws IOException {
         Socket raw = new Socket();
-        if (protector != null) {
-            protector.protectSocket(raw);
+        try {
+            // Bind ephemeral port first so underlying OS fd >= 0 exists before VpnService.protect(Socket)
+            raw.bind(new InetSocketAddress(0));
+            if (protector != null && !protector.protectSocket(raw)) {
+                throw new IOException("VpnService.protect failed for DoH socket");
+            }
+            InetAddress addr = InetAddress.getByAddress(endpoint.host, parseIpv4Literal(ipLiteral));
+            raw.connect(new InetSocketAddress(addr, port), CONNECT_TIMEOUT_MS);
+            raw.setSoTimeout(READ_TIMEOUT_MS);
+            raw.setTcpNoDelay(true);
+            SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
+            SSLSocket ssl = (SSLSocket) factory.createSocket(raw, endpoint.host, port, true);
+            SSLParameters params = ssl.getSSLParameters();
+            params.setEndpointIdentificationAlgorithm("HTTPS");
+            ssl.setSSLParameters(params);
+            ssl.startHandshake();
+            return ssl;
+        } catch (IOException | RuntimeException e) {
+            closeSocketSafely(raw);
+            if (e instanceof IOException) {
+                throw (IOException) e;
+            }
+            throw new IOException("DoH TLS handshake error", e);
         }
-        InetAddress addr = InetAddress.getByAddress(endpoint.host, parseIpv4Literal(ipLiteral));
-        raw.connect(new InetSocketAddress(addr, port), CONNECT_TIMEOUT_MS);
-        raw.setSoTimeout(READ_TIMEOUT_MS);
-        raw.setTcpNoDelay(true);
-        SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
-        SSLSocket ssl = (SSLSocket) factory.createSocket(raw, endpoint.host, port, true);
-        SSLParameters params = ssl.getSSLParameters();
-        params.setEndpointIdentificationAlgorithm("HTTPS");
-        ssl.setSSLParameters(params);
-        ssl.startHandshake();
-        return ssl;
     }
 
     private byte[] queryDoH(String ipLiteral, byte[] dnsQuery) throws IOException {
@@ -430,6 +427,9 @@ public final class DoHClient {
                 readAsciiLine(in);
             }
             return baos.toByteArray();
+        }
+        if (contentLength == 0) {
+            return new byte[0];
         }
         if (contentLength > 0 && contentLength <= 8192) {
             return readExact(in, contentLength);

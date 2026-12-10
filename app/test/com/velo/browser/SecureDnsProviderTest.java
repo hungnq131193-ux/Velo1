@@ -4,15 +4,29 @@ public class SecureDnsProviderTest {
 
     public static void main(String[] args) {
         String[] labels = SecureDnsConfig.DROPDOWN_LABELS;
-        assert labels.length == 5;
+        assert labels.length == 7;
         assert "Tùy chỉnh".equals(labels[0]);
         assert "OpenDNS".equals(labels[1]);
         assert "Google (Public DNS)".equals(labels[2]);
         assert "Cloudflare (1.1.1.1)".equals(labels[3]);
         assert "CleanBrowsing (Family Filter)".equals(labels[4]);
+        assert "AdGuard DNS (Chặn quảng cáo)".equals(labels[5]);
+        assert "Quad9 (Bảo mật)".equals(labels[6]);
 
         SecureDnsConfig.Endpoint cf = SecureDnsConfig.presetEndpoint(SecureDnsConfig.PROVIDER_CLOUDFLARE);
         assert "cloudflare-dns.com".equals(cf.host) && "1.1.1.1".equals(cf.bootstrapIps[0]);
+
+        SecureDnsConfig.Endpoint ag = SecureDnsConfig.presetEndpoint(SecureDnsConfig.PROVIDER_ADGUARD);
+        assert "dns.adguard-dns.com".equals(ag.host) && "94.140.14.14".equals(ag.bootstrapIps[0]);
+
+        SecureDnsConfig.Endpoint q9 = SecureDnsConfig.presetEndpoint(SecureDnsConfig.PROVIDER_QUAD9);
+        assert "dns.quad9.net".equals(q9.host) && "9.9.9.9".equals(q9.bootstrapIps[0]);
+
+        // Automatic mode on a standard home router (192.168.1.1) must fall back to Cloudflare DoH, never null!
+        SecureDnsConfig.Endpoint autoRouter = SecureDnsConfig.opportunisticOrDefaultForDnsIp("192.168.1.1");
+        assert autoRouter != null && "cloudflare-dns.com".equals(autoRouter.host);
+        SecureDnsConfig.Endpoint autoGoogle = SecureDnsConfig.opportunisticOrDefaultForDnsIp("8.8.4.4");
+        assert autoGoogle != null && "dns.google".equals(autoGoogle.host);
 
         SecureDnsConfig.Endpoint nextDns = SecureDnsConfig.parseCustomUrl("https://dns.nextdns.io/a1b2c3{?dns}");
         assert nextDns != null && "dns.nextdns.io".equals(nextDns.host) && "/a1b2c3".equals(nextDns.path);

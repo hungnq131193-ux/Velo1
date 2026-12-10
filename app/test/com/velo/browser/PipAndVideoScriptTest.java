@@ -19,27 +19,24 @@ public class PipAndVideoScriptTest {
         assert rect != null && rect[0] == 0 && rect[1] == 318 && rect[2] == 1080 && rect[3] == 926;
         assert PipIsolationController.computeSourceRectOnScreen(0, 168, 1080, 2000, 0f, -500f, 360f, 100f, 3.0f) == null;
 
-        // 3. Hardened JS content script: __veloBridge + closed token + ancestor PiP isolation + zero innerHTML
+        // 3. Fullscreen-only PiP policy: NEVER enter OS PiP on inline webpage; ONLY when video is fullscreen
+        assert !VeloVideoBridge.shouldAllowOsPip(false) : "Inline webpage video must NEVER enter OS PiP";
+        assert VeloVideoBridge.shouldAllowOsPip(true) : "Fullscreen video must allow OS PiP to home screen";
+
+        // 4. Hardened JS content script: __veloBridge + closed token + fullscreen-safe PiP + zero innerHTML
         String token = "0123456789abcdef0123456789abcdef";
         String js = VeloVideoScriptBuilder.buildContentScript(token, true, true, "");
         assert !js.contains(".innerHTML") : "No innerHTML allowed (TrustedHTML CSP)";
         assert !js.contains("__viaCocCoc") : "Legacy __viaCocCoc bridge name must be gone";
         assert js.contains("__veloBridge") : "Must call __veloBridge";
         assert js.contains("var TOKEN='" + token + "'") && !js.contains("window.TOKEN");
-        assert js.contains("data-velo-pip-chain") && js.contains("__velo_pip_isolation")
-                && js.contains("transform:none!important") && js.contains("visibility:hidden!important")
-                : "Must include ancestor-chain DOM isolation for true video-only PiP";
-        assert js.contains("onVideoRect") : "Must report live video bounding rect for Home-gesture sourceRectHint";
-        assert js.contains("will-change:none!important") && js.contains("backdrop-filter:none!important")
-                && js.contains("window.scrollTo(0,0)")
-                : "PiP isolation must neutralize will-change/backdrop-filter and scroll to (0,0)";
+        assert !js.contains("'PiP'") : "Inline floating video bar must not expose webpage PiP button";
+        assert js.contains("__veloSetFsPipClean") : "Must include fullscreen-safe PiP control-bar cleaner";
 
-        // Even when both optional UI switches (video bar & background play) are OFF,
-        // video detection, sourceRectHint reporting, and __veloEnterOsPip DOM isolation MUST remain active!
         String jsBothOff = VeloVideoScriptBuilder.buildContentScript(token, false, false, "");
-        assert jsBothOff.contains("__veloEnterOsPip") && jsBothOff.contains("onVideoRect")
+        assert jsBothOff.contains("__veloSetFsPipClean")
                 && jsBothOff.contains("var BRIDGE=window.__veloBridge;")
-                : "PiP DOM isolation and video detection must remain active when bar & bgplay are off";
+                : "Fullscreen PiP helper and video detection must remain active when bar & bgplay are off";
         for (int i = 0; i < js.length(); i++) {
             char ch = js.charAt(i);
             assert ch < 0x2600 || ch == '\u2022' : "No emoji allowed in JS";

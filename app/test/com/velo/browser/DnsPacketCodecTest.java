@@ -98,6 +98,21 @@ public class DnsPacketCodecTest {
         System.arraycopy(fakeResp, 0, httpRaw, hdrBytes.length, fakeResp.length);
         assert Arrays.equals(DoHClient.readHttpResponse(new ByteArrayInputStream(httpRaw)), fakeResp);
 
+        // Keep-alive Content-Length: 0 must return immediately without reading past headers
+        java.io.InputStream keepAliveZeroStream = new java.io.InputStream() {
+            private final byte[] head = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
+            private int pos = 0;
+            @Override
+            public int read() throws java.io.IOException {
+                if (pos < head.length) {
+                    return head[pos++] & 0xFF;
+                }
+                throw new java.io.IOException("Blocked on keep-alive socket after Content-Length: 0!");
+            }
+        };
+        byte[] emptyBody = DoHClient.readHttpResponse(keepAliveZeroStream);
+        assert emptyBody != null && emptyBody.length == 0;
+
         System.out.println("ALL_DNS_TESTS_PASSED");
     }
 }

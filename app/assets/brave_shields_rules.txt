@@ -6285,3 +6285,22 @@ zupload.me##a[href="https://www.9xyoutube.com"]
 ~job.inshokuten.com,~netmile.co.jp##.ad-area:not(.text-ad)
 ~offmoto.com##.reklama:not(.ads)
 ~vipbox.pl,vipbox.*,vipboxtv.*##.position-absolute
+
+! Velo Supplemental High-Impact Vietnamese & Global Ad/Popunder Domains
+||realsrv.com^$3p
+||acscdn.com^$3p
+||profitablegatecpm.com^$3p
+||highperformanceformat.com^$3p
+||effectivegatecpm.com^$3p
+||adsterratools.com^$3p
+||clickadu.com^$3p
+||hilltopads.net^$3p
+||galaksion.com^$3p
+||analytics.tiktok.com^$3p
+||bidgear.com^$3p
+||ambientdigitalgroup.com^$3p
+||novanet.vn^$3p
+||yomedia.vn^$3p
+||ants.vn^$3p
+||eclick.vn^$3p
+||admicro.vn^$3p

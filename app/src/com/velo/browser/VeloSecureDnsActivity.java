@@ -80,9 +80,7 @@ public class VeloSecureDnsActivity extends Activity {
         WindowInsetsApplier.applyHeaderAndBodyInsets(content, appBarRef, bodyRef);
         refreshState(false);
 
-        if (VeloConfig.isDnsEnabled(this)
-                && VeloConfig.getDnsMode(this) == SecureDnsConfig.MODE_CUSTOM_PROVIDER
-                && !VeloDnsVpnService.isRunning()) {
+        if (VeloConfig.isDnsEnabled(this) && !VeloDnsVpnService.isRunning()) {
             activateOrRequestVpn();
         }
     }
@@ -352,8 +350,6 @@ public class VeloSecureDnsActivity extends Activity {
         if (userChanged) {
             if (!enabled) {
                 VeloDnsVpnService.stopService(this);
-            } else if (mode == SecureDnsConfig.MODE_AUTOMATIC) {
-                VeloDnsVpnService.syncFromSettings(this, false);
             } else {
                 activateOrRequestVpn();
             }
@@ -363,20 +359,18 @@ public class VeloSecureDnsActivity extends Activity {
     private void updateStatusLabel() {
         if (!VeloConfig.isDnsEnabled(this)) {
             statusTv.setText("Đang tắt: sử dụng DNS tiêu chuẩn của mạng.");
-        } else if (VeloConfig.getDnsMode(this) == SecureDnsConfig.MODE_AUTOMATIC) {
-            statusTv.setText("Chế độ tự động: nâng cấp lên DoH khi nhà mạng hỗ trợ.");
         } else if (VeloDnsVpnService.isRunning()) {
-            statusTv.setText("Đang bảo vệ qua " + VeloDnsVpnService.getSecureDnsSubtitle(this)
+            statusTv.setText("Đang bảo vệ qua " + VeloDnsVpnService.getActiveProviderLabel()
                     + " • Đã mã hóa " + VeloDnsVpnService.getQueryCount() + " truy vấn.");
+        } else if (!VeloDnsVpnService.isVpnPermissionGranted(this)) {
+            statusTv.setText("Cần cấp quyền kết nối DNS cục bộ để kích hoạt mã hóa DoH.");
         } else {
             statusTv.setText("Sẵn sàng kích hoạt DoH (" + VeloDnsVpnService.getSecureDnsSubtitle(this) + ").");
         }
     }
 
     private void runLiveDohTest() {
-        final SecureDnsConfig.Endpoint ep = VeloConfig.getDnsMode(this) == SecureDnsConfig.MODE_AUTOMATIC
-                ? SecureDnsConfig.presetEndpoint(SecureDnsConfig.PROVIDER_CLOUDFLARE)
-                : VeloDnsVpnService.resolveConfiguredEndpoint(this);
+        final SecureDnsConfig.Endpoint ep = VeloDnsVpnService.resolveEffectiveEndpoint(this);
         if (ep == null) {
             statusTv.setText("URL DoH tùy chỉnh chưa hợp lệ.");
             return;
@@ -436,8 +430,15 @@ public class VeloSecureDnsActivity extends Activity {
             if (resultCode == RESULT_OK) {
                 VeloConfig.setDnsConsentDeclined(this, false);
                 VeloDnsVpnService.syncFromSettings(this, false);
+                uiHandler.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        updateStatusLabel();
+                    }
+                }, 350L);
             } else {
-                VeloConfig.setDnsMode(this, SecureDnsConfig.MODE_AUTOMATIC);
+                VeloConfig.setDnsConsentDeclined(this, true);
+                VeloConfig.setDnsEnabled(this, false);
                 refreshState(false);
             }
         }

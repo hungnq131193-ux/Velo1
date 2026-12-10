@@ -20,7 +20,11 @@ import xml.etree.ElementTree as ET
 import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ADB = "/root/Android/Sdk/platform-tools/adb"
+ADB = (
+    "/root/android-sdk/platform-tools/adb"
+    if os.path.isfile("/root/android-sdk/platform-tools/adb")
+    else "/root/Android/Sdk/platform-tools/adb"
+)
 SERIAL = os.environ.get("ANDROID_SERIAL", "emulator-5556")
 
 PIP_TEST_HTML = b"""<!DOCTYPE html>
@@ -28,22 +32,30 @@ PIP_TEST_HTML = b"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Velo PiP Isolation Test</title>
+<title>Velo Fullscreen-Only PiP Test</title>
 <style>
   html, body { margin: 0; padding: 0; background: #FF0000 !important; color: #FFFFFF; font-family: sans-serif; }
   .sticky-banner { position: fixed; top: 0; left: 0; right: 0; height: 90px; background: #FF0000; z-index: 9999;
-                   display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: bold; }
-  .sticky-footer { position: fixed; bottom: 0; left: 0; right: 0; height: 140px; background: #FF0000; z-index: 9999; }
-  .transform-trap { margin: 110px 16px 160px; padding: 24px; background: #FF0000;
+                   display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: bold; }
+  .sticky-footer { position: fixed; bottom: 0; left: 0; right: 0; height: 110px; background: #FF0000; z-index: 9999; }
+  .transform-trap { margin: 105px 16px 20px; padding: 16px; background: #FF0000;
                     transform: translate3d(0, 0, 0); overflow: hidden; contain: layout paint; }
-  video { width: 100%; height: 210px; display: block; background: #00CC44; }
+  #playerWrap { width: 100%; background: #000000; }
+  video { width: 100%; height: 200px; display: block; background: #00CC44; }
+  #playerWrap:fullscreen video, #playerWrap:-webkit-full-screen video,
+  video:fullscreen, video:-webkit-full-screen { width: 100vw; height: 100vh; object-fit: contain; }
+  #fsbtn { display: block; width: calc(100% - 32px); margin: 12px 16px 140px; height: 84px;
+           background: #111111; color: #FFFFFF; font-size: 22px; font-weight: bold; border: 2px solid #FFFFFF; }
 </style>
 </head>
 <body>
-  <div class="sticky-banner">RED WEBPAGE HEADER (MUST NOT APPEAR IN PIP)</div>
+  <div class="sticky-banner">RED WEBPAGE HEADER (MUST NOT PIP)</div>
   <div class="transform-trap">
-    <video id="vid" muted loop playsinline autoplay></video>
+    <div id="playerWrap">
+      <video id="vid" muted loop playsinline autoplay></video>
+    </div>
   </div>
+  <button id="fsbtn" aria-label="ENTER_FULLSCREEN_BTN">ENTER FULLSCREEN VIDEO</button>
   <div class="sticky-footer">RED WEBPAGE FOOTER</div>
   <script>
     (function() {
@@ -66,7 +78,14 @@ PIP_TEST_HTML = b"""<!DOCTYPE html>
         v.srcObject = stream;
         v.play().catch(function(){});
       }
-      document.addEventListener('click', function() { v.play().catch(function(){}); });
+      var btn = document.getElementById('fsbtn');
+      btn.addEventListener('click', function() {
+        v.play().catch(function(){});
+        var wrap = document.getElementById('playerWrap');
+        if (wrap.requestFullscreen) wrap.requestFullscreen();
+        else if (wrap.webkitRequestFullscreen) wrap.webkitRequestFullscreen();
+        else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+      });
     })();
   </script>
 </body>
@@ -184,10 +203,11 @@ def decode_png_rgba(png_bytes):
 
 def find_pip_window_bounds():
     win_dump = adb("shell", "dumpsys", "window", "windows")
-    # Look for VeloBrowserActivity window frame while in pinned/PiP mode
     blocks = win_dump.split("Window #")
     for blk in blocks:
         if "com.velo.browser/com.velo.browser.VeloBrowserActivity" not in blk:
+            continue
+        if "windowingMode=2" not in blk and "inPictureInPicture" not in blk and "Pinned" not in blk and "pinned" not in blk:
             continue
         for pat in (
             r"Frames:\s*containing=\[\d+,\d+\]\[\d+,\d+\]\s*parent=\[\d+,\d+\]\[\d+,\d+\]\s*display=\[\d+,\d+\]\[\d+,\d+\].*?frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
@@ -197,18 +217,16 @@ def find_pip_window_bounds():
             m = re.search(pat, blk, re.DOTALL)
             if m:
                 b = tuple(int(m.group(i)) for i in range(1, 5))
-                if (b[2] - b[0]) < 1000 and (b[3] - b[1]) < 1000 and (b[2] - b[0]) > 120:
+                if 100 < (b[2] - b[0]) < 680 and 60 < (b[3] - b[1]) < 900:
                     return b
     act_dump = adb("shell", "dumpsys", "activity", "activities")
     for line in act_dump.splitlines():
-        if ("Pinned" in line or "pinned" in line or "bounds=" in line) and "velo" in line.lower():
+        if ("Pinned" in line or "pinned" in line or "windowingMode=2" in line) and "velo" in line.lower():
             m = re.search(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", line)
             if m:
-                return tuple(int(m.group(i)) for i in range(1, 5))
-    # Fallback: scan task bounds in RootWindowContainer / pinned stack
-    m = re.search(r"activityType=1.*?bounds=\[(\d+),(\d+)\]\[(\d+),(\d+)\].*?com\.velo\.browser", act_dump, re.DOTALL)
-    if m:
-        return tuple(int(m.group(i)) for i in range(1, 5))
+                b = tuple(int(m.group(i)) for i in range(1, 5))
+                if 100 < (b[2] - b[0]) < 680 and 60 < (b[3] - b[1]) < 900:
+                    return b
     return None
 
 
@@ -292,28 +310,42 @@ def main():
             "-n",
             "com.velo.browser/.VeloBrowserActivity",
         )
-        time.sleep(2.5)
-        # Verify Omnibox Video Chip appears automatically on HTML5 video, then tap bottom-left of <video> (below floating vbar)
-        page_xml = dump_ui_xml()
-        if find_node(page_xml, desc="Video trên trang") is None:
-            pre_png = adb("exec-out", "screencap", "-p", binary=True)
-            sw, sh, _ = decode_png_rgba(pre_png)
-            adb("shell", "input", "tap", str(sw // 5), str(int(sh * 0.36)))
-            time.sleep(1.2)
+        page_xml = None
+        for attempt in range(6):
+            time.sleep(1.5)
             page_xml = dump_ui_xml()
+            if find_node(page_xml, desc="Video trên trang") is not None:
+                break
+            if attempt == 2:
+                pre_png = adb("exec-out", "screencap", "-p", binary=True)
+                sw, sh, _ = decode_png_rgba(pre_png)
+                adb("shell", "input", "tap", str(sw // 5), str(int(sh * 0.30)))
         assert find_node(page_xml, desc="Video trên trang") is not None, "Omnibox Video Chip did not appear on HTML5 video!"
 
-        # Enter Video-Only PiP
-        adb(
-            "shell",
-            "am",
-            "start",
-            "-a",
-            "com.velo.browser.action.ENTER_PIP",
-            "-n",
-            "com.velo.browser/.VeloBrowserActivity",
+        # 4A. Press HOME while video plays INLINE (not fullscreen) -> MUST NOT enter PiP!
+        adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        time.sleep(1.6)
+        inline_pip_bounds = find_pip_window_bounds()
+        assert inline_pip_bounds is None, (
+            f"INLINE WEBPAGE ENTERED PIP ON HOME! Expected None when not fullscreen, got {inline_pip_bounds}"
         )
-        time.sleep(2.2)
+        print("   [4A PASS] Pressing Home on inline non-fullscreen video did NOT enter PiP (0% webpage PiP)")
+
+        # Re-open Velo to the video tab, tap ENTER FULLSCREEN VIDEO, then press HOME -> MUST enter pure video PiP!
+        adb("shell", "am", "start", "-n", "com.velo.browser/.VeloBrowserActivity")
+        time.sleep(1.5)
+        fs_xml = dump_ui_xml()
+        fs_node = find_node(fs_xml, text="ENTER FULLSCREEN VIDEO") or find_node(fs_xml, desc="ENTER_FULLSCREEN_BTN")
+        if fs_node is not None:
+            tap_node(fs_node)
+        else:
+            pre_png2 = adb("exec-out", "screencap", "-p", binary=True)
+            sw2, sh2, _ = decode_png_rgba(pre_png2)
+            adb("shell", "input", "tap", str(sw2 // 2), str(int(sh2 * 0.56)))
+        time.sleep(1.8)
+
+        adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        time.sleep(4.2)
 
         png = adb("exec-out", "screencap", "-p", binary=True)
         with open("/tmp/velo_103_pip_verify.png", "wb") as f:

@@ -85,11 +85,60 @@ public final class UrlClassifier {
 
     private static boolean isLoopbackTarget(String hostAndRest) {
         String lower = hostAndRest.toLowerCase(Locale.ROOT);
-        return lower.startsWith("127.0.0.1")
+        if (lower.startsWith("127.0.0.1")
                 || lower.startsWith("localhost:")
                 || lower.startsWith("localhost/")
                 || lower.equals("localhost")
-                || lower.startsWith("[::1]");
+                || lower.startsWith("[::1]")) {
+            return true;
+        }
+        int end = lower.length();
+        for (int i = 0; i < lower.length(); i++) {
+            char c = lower.charAt(i);
+            if (c == '/' || c == ':' || c == '?' || c == '#') {
+                end = i;
+                break;
+            }
+        }
+        String host = lower.substring(0, end);
+        if (host.endsWith(".local") || host.endsWith(".lan")) {
+            return true;
+        }
+        return isPrivateIpv4(host);
+    }
+
+    private static boolean isPrivateIpv4(String host) {
+        if (host == null || host.length() < 7 || host.length() > 15) {
+            return false;
+        }
+        String[] p = host.split("\\.");
+        if (p.length != 4) {
+            return false;
+        }
+        int[] oct = new int[4];
+        for (int i = 0; i < 4; i++) {
+            String seg = p[i];
+            if (seg.isEmpty() || seg.length() > 3) {
+                return false;
+            }
+            for (int j = 0; j < seg.length(); j++) {
+                char c = seg.charAt(j);
+                if (c < '0' || c > '9') {
+                    return false;
+                }
+            }
+            oct[i] = Integer.parseInt(seg);
+            if (oct[i] < 0 || oct[i] > 255) {
+                return false;
+            }
+        }
+        if (oct[0] == 10 || oct[0] == 127) {
+            return true;
+        }
+        if (oct[0] == 192 && oct[1] == 168) {
+            return true;
+        }
+        return oct[0] == 172 && oct[1] >= 16 && oct[1] <= 31;
     }
 
     private static boolean looksLikeHostOrPath(String s) {
@@ -265,6 +314,54 @@ public final class UrlClassifier {
 
     private static String stripWww(String host) {
         return (host != null && host.startsWith("www.") && host.length() > 4) ? host.substring(4) : host;
+    }
+
+    public static String toHttpFallbackUrl(String url) {
+        if (url == null) {
+            return "";
+        }
+        String trimmed = url.trim();
+        if (trimmed.regionMatches(true, 0, "https://", 0, 8)) {
+            return "http://" + trimmed.substring(8);
+        }
+        return trimmed;
+    }
+
+    public static String buildCleanMobileUserAgent(String rawWebViewUa) {
+        if (rawWebViewUa == null || rawWebViewUa.trim().isEmpty()) {
+            return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36";
+        }
+        return rawWebViewUa
+                .replace("; wv)", ")")
+                .replace("; wv;", ";")
+                .replace("Version/4.0 ", "");
+    }
+
+    public static String extractIntentFallbackUrl(String intentUri) {
+        if (intentUri == null || !intentUri.regionMatches(true, 0, "intent:", 0, 7)) {
+            return null;
+        }
+        String marker = "S.browser_fallback_url=";
+        int idx = intentUri.indexOf(marker);
+        if (idx < 0) {
+            return null;
+        }
+        int start = idx + marker.length();
+        int semi = intentUri.indexOf(';', start);
+        String encoded = semi >= 0 ? intentUri.substring(start, semi) : intentUri.substring(start);
+        if (encoded.isEmpty()) {
+            return null;
+        }
+        try {
+            String decoded = java.net.URLDecoder.decode(encoded, "UTF-8").trim();
+            String lower = decoded.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("https://") || lower.startsWith("http://")) {
+                return decoded;
+            }
+        } catch (UnsupportedEncodingException | IllegalArgumentException e) {
+            VeloLog.w("UrlClassifier", "Malformed browser_fallback_url in intent", e);
+        }
+        return null;
     }
 
     public static String formatDisplayHost(String url) {

@@ -101,7 +101,7 @@ public final class VeloConfig {
 
     public static int getDnsProviderIndex(Context ctx) {
         int idx = prefs(ctx).getInt(KEY_DNS_PROVIDER, 3);
-        return (idx >= 0 && idx < 5) ? idx : 3;
+        return (idx >= 0 && idx < SecureDnsConfig.DROPDOWN_LABELS.length) ? idx : 3;
     }
 
     public static void setDnsProviderIndex(Context ctx, int idx) {

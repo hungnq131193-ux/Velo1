@@ -77,6 +77,59 @@ public class BraveShieldsMatcherTest {
         assert prod.shouldBlock("https://jsc.mgid.com/v/n/site.js", "https://24h.com.vn/", false, true);
         assert !prod.shouldBlock("https://vnexpress.net/thoi-su", "https://vnexpress.net/", true, true);
 
+        // Regression 1: $badfilter rules must NEVER false-block legitimate CDNs (cnstrc.com, fastly.net)
+        // and must actively cancel an earlier plain domain block rule when $badfilter appears later
+        assert !prod.shouldBlock("https://fastly.net/app.js", "https://github.com/", false, true)
+                : "fastly.net must not be blocked on general sites";
+        assert !prod.shouldBlock("https://acdn.cnstrc.com/constructorio.js", "https://shop.com/", false, true)
+                : "$badfilter rule must not false-block cnstrc.com";
+        BraveShieldsMatcher bfCancel = new BraveShieldsMatcher();
+        bfCancel.loadRulesFromString("||broken-cdn.example^\n||broken-cdn.example^$badfilter", true);
+        assert !bfCancel.shouldBlock("https://broken-cdn.example/app.js", "https://news.vn/", false, true)
+                : "$badfilter must cancel earlier plain domain block";
+
+        // Regression 2: @@||domain^$ghide disables ONLY generic cosmetic CSS on that site, NOT network ad-blocking
+        String dmCss = prod.buildCosmeticCss("https://www.dailymotion.com/video/x123", true);
+        assert dmCss.isEmpty() || !dmCss.contains("##") : "$ghide cosmetic check";
+        BraveShieldsMatcher ghideTest = new BraveShieldsMatcher();
+        ghideTest.loadRulesFromString(String.join("\n",
+                "||dailymotion.com/ads/^",
+                "@@||dailymotion.com^$ghide",
+                "##.generic-ad-box",
+                "dailymotion.com##.dm-specific-ad"
+        ), true);
+        assert ghideTest.shouldBlock("https://www.dailymotion.com/ads/vast.xml", "https://www.dailymotion.com/video/x1", false, true)
+                : "@@||domain^$ghide must NOT whitelist network ads on that domain";
+        String ghideCss = ghideTest.buildCosmeticCss("https://www.dailymotion.com/video/x1", true);
+        assert !ghideCss.contains(".generic-ad-box") && ghideCss.contains(".dm-specific-ad")
+                : "@@||domain^$ghide must suppress generic cosmetics while keeping domain-specific cosmetics";
+
+        // Regression 3: $redirect= blocks ads, while $redirect-rule= does NOT block on its own
+        assert prod.shouldBlock("https://ads.exoclick.com/ad.js", "https://uflash.tv/", false, true)
+                : "$redirect=noopjs rule must block ad request";
+        assert !prod.shouldBlock("https://www.rte.ie/images/logo.png", "https://www.rte.ie/", false, true)
+                : "$redirect-rule= alone must not block 1st-party images";
+
+        // Regression 4: $denyallow= blocks unlisted 3p hosts while allowing listed CDNs/CAPTCHAs
+        assert prod.shouldBlock("https://evil-pop.xyz/ad.js", "https://slink.bid/abc", false, true)
+                : "$denyallow rule must block unlisted 3p ad host";
+        assert !prod.shouldBlock("https://www.gstatic.com/recaptcha/releases/v1/r.js", "https://slink.bid/abc", false, true)
+                : "$denyallow rule must allow listed gstatic.com host";
+
+        // Regression 5: $popup / $popunder rules block popups without false-blocking subresources
+        assert !prod.shouldBlock("https://www.booking.com/logo.png", "https://www.viamichelin.com/", false, true)
+                : "$popunder rule must not block normal subresources";
+        assert prod.shouldBlockPopup("https://www.booking.com/deal", "https://www.viamichelin.com/", true)
+                : "$popunder rule must block popup window";
+        assert prod.shouldBlockPopup("https://ad-redirect.xyz/jump", "https://truyenfull.live/chuong-1", true)
+                : "$popup,domain=truyenfull.live must block 3p ad popups";
+
+        // Regression 6: Core Vietnamese & global ad/popunder networks blocked out-of-the-box
+        assert prod.shouldBlock("https://syndication.realsrv.com/splash.php", "https://phim.vn/", false, true);
+        assert prod.shouldBlock("https://acscdn.com/script/aclib.js", "https://truyen.vn/", false, true);
+        assert prod.shouldBlock("https://pl12345.profitablegatecpm.com/abc.js", "https://phim.vn/", false, true);
+        assert prod.shouldBlock("https://analytics.tiktok.com/i18n/pixel/events.js", "https://shop.vn/", false, true);
+
         System.out.println("ALL_BRAVE_SHIELDS_MATCHER_TESTS_PASSED (rules=" + prod.getRuleCount() + ")");
     }
 }

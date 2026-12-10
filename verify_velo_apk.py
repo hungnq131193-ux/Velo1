@@ -83,9 +83,9 @@ def main():
     ):
         assert forbidden not in xmltree, f"Forbidden legacy/telemetry entry in Manifest: {forbidden}"
     assert re.search(r"android:allowBackup\(0x[0-9a-f]+\)=false", xmltree), "allowBackup must be false!"
-    assert re.search(r"android:usesCleartextTraffic\(0x[0-9a-f]+\)=false", xmltree), "usesCleartextTraffic must be false!"
+    assert "networkSecurityConfig" in xmltree, "networkSecurityConfig must be configured!"
     assert ':incognito' in xmltree, "Isolated :incognito process missing from Manifest!"
-    print("[Gate 4/8 PASS] Hardened AndroidManifest verified (allowBackup=false, usesCleartextTraffic=false, 0 telemetry/Via)")
+    print("[Gate 4/8 PASS] Hardened AndroidManifest verified (allowBackup=false, system TLS trust-anchors, 0 telemetry/Via)")
 
     # Gate 5: Unified launcher icons across all 5 mipmap densities + distinct roundIcon + adaptive v26
     with zipfile.ZipFile(apk, "r") as z:

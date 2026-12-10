@@ -58,41 +58,49 @@ public final class PipIsolationController {
     }
 
     /**
-     * CSP-safe JS snippet defining {@code window.__veloEnterOsPip()} and {@code window.__veloExitOsPip()}.
-     * Isolates the active {@code <video>} in place without detaching it from MSE/React/YouTube controllers,
-     * neutralizing ancestor transforms/clipping and hiding 100% of non-ancestor webpage DOM.
+     * CSP-safe JS helper used ONLY when entering OS PiP from a Fullscreen video session:
+     * 1. {@code window.__veloSetFsPipClean(active, resume)} hides player control overlays while in HTML5 fullscreen.
+     * 2. {@code window.__veloEnterOsPip(resume)} / {@code window.__veloExitOsPip()} keeps the {@code <video>}
+     *    (or fullscreen player {@code <iframe>}) pinned to 100vw x 100vh on a pure black canvas when Chromium
+     *    WebView exits {@code onShowCustomView} upon resizing into the small OS PiP window.
      */
-    public static String buildDomPipIsolationJs() {
-        return "var pipVid=null,pipScrollX=0,pipScrollY=0,pipSheet=null,pipSavedStyle='';"
-                + "function clearPipIsolation(){"
-                + "var st=document.getElementById('__velo_pip_isolation');"
+    public static String buildFullscreenPipCleanJs() {
+        return "var fsPipActive=false,fsPipSheet=null,pipTarget=null,pipScrollX=0,pipScrollY=0,pipSavedStyle='';"
+                + "function clearFsPipClean(){"
+                + "fsPipActive=false;"
+                + "var st=document.getElementById('__velo_pip_fs_clean');"
                 + "if(st&&st.parentNode)st.parentNode.removeChild(st);"
-                + "if(pipSheet&&document.adoptedStyleSheets){try{var a=document.adoptedStyleSheets,b=[];"
-                + "for(var i=0;i<a.length;i++)if(a[i]!==pipSheet)b.push(a[i]);"
+                + "if(fsPipSheet&&document.adoptedStyleSheets){try{var a=document.adoptedStyleSheets,b=[];"
+                + "for(var i=0;i<a.length;i++)if(a[i]!==fsPipSheet)b.push(a[i]);"
                 + "document.adoptedStyleSheets=b;}catch(e){}}"
-                + "pipSheet=null;"
+                + "fsPipSheet=null;"
                 + "var ch=document.querySelectorAll('[data-velo-pip-chain],[data-velo-pip-target]');"
                 + "for(var i=0;i<ch.length;i++){ch[i].removeAttribute('data-velo-pip-chain');ch[i].removeAttribute('data-velo-pip-target');}"
-                + "if(pipVid){try{pipVid.style.cssText=pipSavedStyle||'';}catch(e){}pipVid=null;try{window.scrollTo(pipScrollX,pipScrollY);}catch(e){}}}"
+                + "if(pipTarget){try{pipTarget.style.cssText=pipSavedStyle||'';}catch(e){}pipTarget=null;"
+                + "try{window.scrollTo(pipScrollX,pipScrollY);}catch(e){}}}"
                 + "window.__veloEnterOsPip=function(resume){"
-                + "var v=miniVid||activeVid||document.querySelector('video');"
-                + "if(v&&v.isConnected===false)v=null;"
-                + "if(!v){var vs=document.querySelectorAll('video');"
-                + "for(var i=0;i<vs.length;i++){if(vs[i].isConnected!==false&&!vs[i].paused){v=vs[i];break;}}"
-                + "if(!v&&vs.length)v=vs[0];}"
-                + "if(!v)return false;"
+                + "var t=miniVid||activeVid;"
+                + "if(t&&t.isConnected===false)t=null;"
+                + "if(!t){var vs=document.querySelectorAll('video');"
+                + "for(var i=0;i<vs.length;i++){if(vs[i].isConnected!==false&&!vs[i].paused){t=vs[i];break;}}"
+                + "if(!t&&vs.length)t=vs[0];}"
+                + "if(!t){var ifs=document.querySelectorAll('iframe');"
+                + "for(var j=0;j<ifs.length;j++){var ir=ifs[j].getBoundingClientRect();"
+                + "if(ir.width>=160&&ir.height>=90){t=ifs[j];break;}}}"
+                + "if(!t)return false;"
                 + "if(miniVid)exitInAppMini();"
-                + "clearPipIsolation();"
-                + "pipVid=v;pipScrollX=window.scrollX||0;pipScrollY=window.scrollY||0;"
+                + "clearFsPipClean();fsPipActive=true;"
+                + "if(bar)bar.style.display='none';"
+                + "pipTarget=t;pipScrollX=window.scrollX||0;pipScrollY=window.scrollY||0;"
                 + "try{window.scrollTo(0,0);}catch(e){}"
-                + "v.setAttribute('data-velo-pip-target','1');"
-                + "pipSavedStyle=v.style.cssText||'';"
-                + "try{v.style.cssText='position:fixed!important;left:0!important;top:0!important;right:0!important;bottom:0!important;"
+                + "t.setAttribute('data-velo-pip-target','1');"
+                + "pipSavedStyle=t.style.cssText||'';"
+                + "try{t.style.cssText='position:fixed!important;left:0!important;top:0!important;right:0!important;bottom:0!important;"
                 + "inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;"
                 + "object-fit:contain!important;background:#000!important;display:block!important;visibility:visible!important;"
                 + "opacity:1!important;z-index:2147483647!important;margin:0!important;padding:0!important;border:0!important;"
                 + "transform:none!important;will-change:none!important;';}catch(e){}"
-                + "var anc=v.parentNode;"
+                + "var anc=t.parentNode;"
                 + "while(anc){if(anc.nodeType===1)anc.setAttribute('data-velo-pip-chain','1');"
                 + "anc=(anc.nodeType===11&&anc.host)?anc.host:anc.parentNode;}"
                 + "var css='html,body,[data-velo-pip-chain]{background:#000!important;background-image:none!important;"
@@ -106,7 +114,7 @@ public final class PipIsolationController {
                 + "body *:not([data-velo-pip-chain]):not([data-velo-pip-target]),"
                 + "html>*:not(head):not(body):not([data-velo-pip-chain]):not([data-velo-pip-target]){"
                 + "display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;}"
-                + "video[data-velo-pip-target=\"1\"]{display:block!important;position:fixed!important;left:0!important;top:0!important;"
+                + "[data-velo-pip-target=\"1\"]{display:block!important;position:fixed!important;left:0!important;top:0!important;"
                 + "right:0!important;bottom:0!important;inset:0!important;width:100vw!important;height:100vh!important;"
                 + "max-width:none!important;max-height:none!important;object-fit:contain!important;background:#000!important;"
                 + "visibility:visible!important;opacity:1!important;z-index:2147483647!important;margin:0!important;"
@@ -114,12 +122,13 @@ public final class PipIsolationController {
                 + "var applied=false;"
                 + "try{if(window.CSSStyleSheet&&document.adoptedStyleSheets!==undefined){"
                 + "var sh=new CSSStyleSheet();sh.replaceSync(css);"
-                + "document.adoptedStyleSheets=document.adoptedStyleSheets.concat([sh]);pipSheet=sh;applied=true;}}catch(e){}"
-                + "if(!applied){var root=document.head||document.documentElement;if(!root)return false;"
-                + "var st=document.createElement('style');st.id='__velo_pip_isolation';st.textContent=css;root.appendChild(st);}"
-                + "if(bar)bar.style.display='none';"
-                + "if(resume&&v.paused){try{var _p=v.play();if(_p&&typeof _p.catch==='function')_p.catch(function(){});}catch(e){}}"
+                + "document.adoptedStyleSheets=document.adoptedStyleSheets.concat([sh]);fsPipSheet=sh;applied=true;}}catch(e){}"
+                + "if(!applied){var root=document.head||document.documentElement;"
+                + "if(root){var st=document.createElement('style');st.id='__velo_pip_fs_clean';st.textContent=css;root.appendChild(st);}}"
+                + "if(resume&&t.tagName==='VIDEO'&&t.paused){try{var _p=t.play();if(_p&&typeof _p.catch==='function')_p.catch(function(){});}catch(e){}}"
                 + "return true;};"
-                + "window.__veloExitOsPip=function(){clearPipIsolation();};";
+                + "window.__veloExitOsPip=function(){clearFsPipClean();};"
+                + "window.__veloSetFsPipClean=function(active,resume){"
+                + "return active?window.__veloEnterOsPip(resume):(clearFsPipClean(),false);};";
     }
 }

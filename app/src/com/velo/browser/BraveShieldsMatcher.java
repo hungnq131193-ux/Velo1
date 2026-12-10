@@ -38,22 +38,26 @@ public final class BraveShieldsMatcher {
     private static final class NetRule {
         final String pattern;
         final boolean domainAnchor;
-        final String pathPart;
+        final String[] pathSegments;
         final boolean thirdPartyOnly;
         final boolean firstPartyOnly;
+        final boolean popupOnly;
         final String[] includeDomains;
         final String[] excludeDomains;
+        final String[] denyAllowDomains;
 
-        NetRule(String pattern, boolean domainAnchor, String pathPart,
-                boolean thirdPartyOnly, boolean firstPartyOnly,
-                String[] includeDomains, String[] excludeDomains) {
+        NetRule(String pattern, boolean domainAnchor, String[] pathSegments,
+                boolean thirdPartyOnly, boolean firstPartyOnly, boolean popupOnly,
+                String[] includeDomains, String[] excludeDomains, String[] denyAllowDomains) {
             this.pattern = pattern;
             this.domainAnchor = domainAnchor;
-            this.pathPart = pathPart;
+            this.pathSegments = pathSegments;
             this.thirdPartyOnly = thirdPartyOnly;
             this.firstPartyOnly = firstPartyOnly;
+            this.popupOnly = popupOnly;
             this.includeDomains = includeDomains;
             this.excludeDomains = excludeDomains;
+            this.denyAllowDomains = denyAllowDomains;
         }
     }
 
@@ -61,6 +65,7 @@ public final class BraveShieldsMatcher {
         final Set<String> fastBlockDomains = new HashSet<String>(4096);
         final Set<String> fastThirdPartyDomains = new HashSet<String>(4096);
         final Set<String> exceptionDomains = new HashSet<String>(512);
+        final Set<String> genericHideDomains = new HashSet<String>(512);
         final Map<String, List<NetRule>> conditionalDomainRules = new HashMap<String, List<NetRule>>(512);
         final Map<String, List<NetRule>> tokenBuckets = new HashMap<String, List<NetRule>>(1024);
         final List<NetRule> fallbackSubstringRules = new ArrayList<NetRule>();
@@ -170,6 +175,7 @@ public final class BraveShieldsMatcher {
         BufferedReader br = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8), 16384);
         Set<String> seenGeneric = new LinkedHashSet<String>(next.genericCosmetics);
         Set<String> seenCookieGeneric = new LinkedHashSet<String>(next.genericCookieCosmetics);
+        Set<String> badFilterDomains = new HashSet<String>();
 
         String rawLine;
         while ((rawLine = br.readLine()) != null) {
@@ -234,25 +240,64 @@ public final class BraveShieldsMatcher {
             }
             String opts = null;
             int dollarIdx = body.lastIndexOf('$');
-            if (dollarIdx > 0) {
+            if (dollarIdx >= 0) {
                 opts = body.substring(dollarIdx + 1);
                 body = body.substring(0, dollarIdx);
             }
 
             boolean thirdParty = false;
             boolean firstParty = false;
+            boolean popupOnly = false;
+            boolean ghideOpt = false;
             List<String> incDom = null;
             List<String> excDom = null;
+            List<String> denyAllow = null;
             boolean unsupportedOpt = false;
 
             if (opts != null && !opts.isEmpty()) {
                 String[] optTokens = opts.toLowerCase(Locale.ROOT).split(",");
                 for (String tok : optTokens) {
                     tok = tok.trim();
-                    if ("third-party".equals(tok) || "3p".equals(tok)) {
+                    if (tok.isEmpty()) {
+                        continue;
+                    }
+                    if ("badfilter".equals(tok)) {
+                        if (!isException && body.startsWith("||")) {
+                            String rem = body.substring(2).toLowerCase(Locale.ROOT);
+                            int cIdx = rem.indexOf('^');
+                            int sIdx = rem.indexOf('/');
+                            String bfHost = (cIdx >= 0 && (sIdx < 0 || cIdx < sIdx)) ? rem.substring(0, cIdx)
+                                    : (sIdx >= 0 ? rem.substring(0, sIdx) : rem);
+                            if (!bfHost.isEmpty() && incDom == null && excDom == null) {
+                                badFilterDomains.add(bfHost);
+                            }
+                        }
+                        unsupportedOpt = true;
+                        break;
+                    } else if ("ehide".equals(tok) || "elemhide".equals(tok)
+                            || "shide".equals(tok) || "specifichide".equals(tok) || "cname".equals(tok)
+                            || "document".equals(tok) || "doc".equals(tok)
+                            || tok.startsWith("csp=") || tok.startsWith("redirect-rule")
+                            || tok.startsWith("removeparam") || tok.startsWith("rewrite")) {
+                        unsupportedOpt = true;
+                        break;
+                    } else if ("ghide".equals(tok) || "generichide".equals(tok)) {
+                        ghideOpt = true;
+                    } else if ("popup".equals(tok) || "popunder".equals(tok)) {
+                        popupOnly = true;
+                    } else if ("third-party".equals(tok) || "3p".equals(tok)) {
                         thirdParty = true;
                     } else if ("~third-party".equals(tok) || "first-party".equals(tok) || "1p".equals(tok)) {
                         firstParty = true;
+                    } else if (tok.startsWith("denyallow=")) {
+                        String[] daList = tok.substring(10).split("\\|");
+                        for (String da : daList) {
+                            da = da.trim();
+                            if (!da.isEmpty()) {
+                                if (denyAllow == null) denyAllow = new ArrayList<String>(4);
+                                denyAllow.add(da);
+                            }
+                        }
                     } else if (tok.startsWith("domain=")) {
                         String[] dList = tok.substring(7).split("\\|");
                         for (String dm : dList) {
@@ -266,38 +311,50 @@ public final class BraveShieldsMatcher {
                                 incDom.add(dm);
                             }
                         }
-                    } else if (tok.startsWith("csp=") || tok.startsWith("redirect") || tok.startsWith("removeparam")
-                            || tok.startsWith("rewrite") || "popup".equals(tok) || "elemhide".equals(tok)
-                            || "generichide".equals(tok) || "specifichide".equals(tok)) {
-                        unsupportedOpt = true;
-                        break;
                     }
                 }
             }
             if (unsupportedOpt) {
                 continue;
             }
+            if (ghideOpt) {
+                if (isException && body.startsWith("||")) {
+                    String rem = body.substring(2).toLowerCase(Locale.ROOT);
+                    int end = rem.length();
+                    int caret = rem.indexOf('^');
+                    int slash = rem.indexOf('/');
+                    if (caret >= 0 && caret < end) end = caret;
+                    if (slash >= 0 && slash < end) end = slash;
+                    String ghHost = rem.substring(0, end);
+                    if (!ghHost.isEmpty() && ghHost.indexOf('.') >= 0) {
+                        next.genericHideDomains.add(ghHost);
+                        next.totalRules++;
+                    }
+                }
+                continue;
+            }
 
             String[] incArr = incDom != null ? incDom.toArray(new String[0]) : null;
             String[] excArr = excDom != null ? excDom.toArray(new String[0]) : null;
+            String[] denyAllowArr = denyAllow != null ? denyAllow.toArray(new String[0]) : null;
 
             if (body.startsWith("||")) {
                 String rem = body.substring(2).toLowerCase(Locale.ROOT);
                 String host;
-                String pathPart = null;
+                String rawAfter = null;
                 int caret = rem.indexOf('^');
                 int slash = rem.indexOf('/');
                 if (caret >= 0 && (slash < 0 || caret < slash)) {
                     host = rem.substring(0, caret);
-                    String after = rem.substring(caret + 1);
+                    String after = rem.substring(caret + 1).replace("^", "");
                     if (!after.isEmpty()) {
-                        pathPart = after;
+                        rawAfter = after;
                     }
                 } else if (slash >= 0) {
                     host = rem.substring(0, slash);
-                    String after = rem.substring(slash);
+                    String after = rem.substring(slash).replace("^", "");
                     if (after.length() > 1) {
-                        pathPart = after;
+                        rawAfter = after;
                     }
                 } else {
                     host = rem;
@@ -305,15 +362,20 @@ public final class BraveShieldsMatcher {
                 if (host.isEmpty() || host.indexOf('*') >= 0 || host.indexOf('.') < 0) {
                     continue;
                 }
+                String[] pathSegs = parsePathSegments(rawAfter);
+                if (rawAfter != null && pathSegs == null) {
+                    // Path consisted only of '*' wildcards (e.g. ||domain/*); never promote to whole-domain block if 1p!
+                    continue;
+                }
                 if (isException) {
-                    if (pathPart == null && incArr == null && excArr == null) {
+                    if (pathSegs == null && incArr == null && excArr == null && denyAllowArr == null && !popupOnly && !firstParty && !thirdParty) {
                         next.exceptionDomains.add(host);
                     } else {
-                        next.exceptionPatternRules.add(new NetRule(host, true, pathPart, thirdParty, firstParty, incArr, excArr));
+                        next.exceptionPatternRules.add(new NetRule(host, true, pathSegs, thirdParty, firstParty, popupOnly, incArr, excArr, denyAllowArr));
                     }
                     next.totalRules++;
                 } else {
-                    if (pathPart == null && incArr == null && excArr == null && !firstParty) {
+                    if (pathSegs == null && incArr == null && excArr == null && denyAllowArr == null && !firstParty && !popupOnly) {
                         if (thirdParty) {
                             next.fastThirdPartyDomains.add(host);
                         } else {
@@ -325,18 +387,25 @@ public final class BraveShieldsMatcher {
                             list = new ArrayList<NetRule>(2);
                             next.conditionalDomainRules.put(host, list);
                         }
-                        list.add(new NetRule(host, true, pathPart, thirdParty, firstParty, incArr, excArr));
+                        list.add(new NetRule(host, true, pathSegs, thirdParty, firstParty, popupOnly, incArr, excArr, denyAllowArr));
                     }
                     next.totalRules++;
                 }
             } else {
                 String pat = body.toLowerCase(Locale.ROOT).replace("^", "");
-                if (pat.startsWith("*")) pat = pat.substring(1);
-                if (pat.endsWith("*")) pat = pat.substring(0, pat.length() - 1);
+                while (pat.startsWith("*")) pat = pat.substring(1);
+                while (pat.endsWith("*")) pat = pat.substring(0, pat.length() - 1);
+                if (pat.isEmpty()) {
+                    if (!isException && incArr != null && (popupOnly || denyAllowArr != null)) {
+                        next.fallbackSubstringRules.add(new NetRule("", false, null, thirdParty, firstParty, popupOnly, incArr, excArr, denyAllowArr));
+                        next.totalRules++;
+                    }
+                    continue;
+                }
                 if (pat.length() < 5 || pat.indexOf('*') >= 0) {
                     continue;
                 }
-                NetRule rule = new NetRule(pat, false, null, thirdParty, firstParty, incArr, excArr);
+                NetRule rule = new NetRule(pat, false, null, thirdParty, firstParty, popupOnly, incArr, excArr, denyAllowArr);
                 if (isException) {
                     next.exceptionPatternRules.add(rule);
                 } else {
@@ -356,6 +425,10 @@ public final class BraveShieldsMatcher {
             }
         }
 
+        if (!badFilterDomains.isEmpty()) {
+            next.fastBlockDomains.removeAll(badFilterDomains);
+            next.fastThirdPartyDomains.removeAll(badFilterDomains);
+        }
         next.cachedGenericCssChunk = joinSelectorsCss(next.genericCosmetics);
         next.cachedGenericCookieChunk = joinSelectorsCss(next.genericCookieCosmetics);
         this.index = next;
@@ -366,6 +439,7 @@ public final class BraveShieldsMatcher {
         c.fastBlockDomains.addAll(src.fastBlockDomains);
         c.fastThirdPartyDomains.addAll(src.fastThirdPartyDomains);
         c.exceptionDomains.addAll(src.exceptionDomains);
+        c.genericHideDomains.addAll(src.genericHideDomains);
         c.conditionalDomainRules.putAll(src.conditionalDomainRules);
         c.tokenBuckets.putAll(src.tokenBuckets);
         c.fallbackSubstringRules.addAll(src.fallbackSubstringRules);
@@ -379,6 +453,15 @@ public final class BraveShieldsMatcher {
     }
 
     public boolean shouldBlock(String requestUrl, String pageUrl, boolean isMainFrame, boolean aggressiveMode) {
+        return shouldBlockInternal(requestUrl, pageUrl, isMainFrame, aggressiveMode, false);
+    }
+
+    public boolean shouldBlockPopup(String requestUrl, String pageUrl, boolean aggressiveMode) {
+        return shouldBlockInternal(requestUrl, pageUrl, false, aggressiveMode, true);
+    }
+
+    private boolean shouldBlockInternal(String requestUrl, String pageUrl, boolean isMainFrame,
+                                        boolean aggressiveMode, boolean isPopup) {
         if (requestUrl == null || requestUrl.isEmpty()) {
             return false;
         }
@@ -417,7 +500,7 @@ public final class BraveShieldsMatcher {
         if (!idx.exceptionPatternRules.isEmpty()) {
             lowerUrl = requestUrl.toLowerCase(Locale.ROOT);
             for (int i = 0; i < idx.exceptionPatternRules.size(); i++) {
-                if (matchesNetRule(idx.exceptionPatternRules.get(i), reqHost, lowerUrl, pageHost, isThirdParty)) {
+                if (matchesNetRule(idx.exceptionPatternRules.get(i), reqHost, lowerUrl, pageHost, isThirdParty, isPopup)) {
                     return false;
                 }
             }
@@ -436,7 +519,7 @@ public final class BraveShieldsMatcher {
                     lowerUrl = requestUrl.toLowerCase(Locale.ROOT);
                 }
                 for (int i = 0; i < cond.size(); i++) {
-                    if (matchesNetRule(cond.get(i), reqHost, lowerUrl, pageHost, isThirdParty)) {
+                    if (matchesNetRule(cond.get(i), reqHost, lowerUrl, pageHost, isThirdParty, isPopup)) {
                         return true;
                     }
                 }
@@ -465,7 +548,7 @@ public final class BraveShieldsMatcher {
                         List<NetRule> bucket = idx.tokenBuckets.get(tok);
                         if (bucket != null) {
                             for (int k = 0; k < bucket.size(); k++) {
-                                if (matchesNetRule(bucket.get(k), reqHost, lowerUrl, pageHost, isThirdParty)) {
+                                if (matchesNetRule(bucket.get(k), reqHost, lowerUrl, pageHost, isThirdParty, isPopup)) {
                                     return true;
                                 }
                             }
@@ -475,7 +558,7 @@ public final class BraveShieldsMatcher {
                 }
             }
             for (int i = 0; i < idx.fallbackSubstringRules.size(); i++) {
-                if (matchesNetRule(idx.fallbackSubstringRules.get(i), reqHost, lowerUrl, pageHost, isThirdParty)) {
+                if (matchesNetRule(idx.fallbackSubstringRules.get(i), reqHost, lowerUrl, pageHost, isThirdParty, isPopup)) {
                     return true;
                 }
             }
@@ -483,12 +566,23 @@ public final class BraveShieldsMatcher {
         return false;
     }
 
-    private static boolean matchesNetRule(NetRule r, String reqHost, String lowerUrl, String pageHost, boolean isThirdParty) {
+    private static boolean matchesNetRule(NetRule r, String reqHost, String lowerUrl,
+                                          String pageHost, boolean isThirdParty, boolean isPopup) {
+        if (r.popupOnly && !isPopup) {
+            return false;
+        }
         if (r.thirdPartyOnly && !isThirdParty) {
             return false;
         }
         if (r.firstPartyOnly && isThirdParty) {
             return false;
+        }
+        if (r.denyAllowDomains != null) {
+            for (String allow : r.denyAllowDomains) {
+                if (domainMatches(reqHost, allow)) {
+                    return false;
+                }
+            }
         }
         if (r.excludeDomains != null && !pageHost.isEmpty()) {
             for (String ex : r.excludeDomains) {
@@ -516,9 +610,54 @@ public final class BraveShieldsMatcher {
             if (!domainMatches(reqHost, r.pattern)) {
                 return false;
             }
-            return r.pathPart == null || lowerUrl.contains(r.pathPart);
+            if (r.pathSegments == null) {
+                return true;
+            }
+            int schemeIdx = lowerUrl.indexOf("://");
+            int pathStart = schemeIdx >= 0 ? lowerUrl.indexOf('/', schemeIdx + 3) : 0;
+            int searchPos = pathStart >= 0 ? pathStart : 0;
+            for (int i = 0; i < r.pathSegments.length; i++) {
+                int found = lowerUrl.indexOf(r.pathSegments[i], searchPos);
+                if (found < 0) {
+                    return false;
+                }
+                searchPos = found + r.pathSegments[i].length();
+            }
+            return true;
         }
-        return lowerUrl.contains(r.pattern);
+        return r.pattern.isEmpty() || lowerUrl.contains(r.pattern);
+    }
+
+    private static String[] parsePathSegments(String rawAfter) {
+        if (rawAfter == null || rawAfter.isEmpty()) {
+            return null;
+        }
+        String cleaned = rawAfter;
+        if (cleaned.endsWith("|")) {
+            cleaned = cleaned.substring(0, cleaned.length() - 1);
+        }
+        String[] parts = cleaned.split("\\*");
+        List<String> out = new ArrayList<String>(parts.length);
+        for (String p : parts) {
+            if (!p.isEmpty()) {
+                out.add(p);
+            }
+        }
+        return out.isEmpty() ? null : out.toArray(new String[0]);
+    }
+
+    private static boolean isGenericHideSite(CompiledIndex idx, String host) {
+        for (String suffix = host; suffix != null; suffix = nextParentDomain(suffix)) {
+            if (idx.genericHideDomains.contains(suffix)) {
+                return true;
+            }
+        }
+        for (String gh : idx.genericHideDomains) {
+            if (gh.endsWith(".*") && domainMatches(host, gh)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public String buildCosmeticCss(String pageUrl, boolean blockCookieNotices) {
@@ -527,8 +666,11 @@ public final class BraveShieldsMatcher {
             return "";
         }
         CompiledIndex idx = this.index;
-        StringBuilder sb = new StringBuilder(idx.cachedGenericCssChunk.length() + 512);
-        sb.append(idx.cachedGenericCssChunk);
+        boolean skipGeneric = isGenericHideSite(idx, host);
+        StringBuilder sb = new StringBuilder(skipGeneric ? 512 : (idx.cachedGenericCssChunk.length() + 512));
+        if (!skipGeneric) {
+            sb.append(idx.cachedGenericCssChunk);
+        }
         if (blockCookieNotices && !idx.cachedGenericCookieChunk.isEmpty()) {
             sb.append(idx.cachedGenericCookieChunk);
         }
@@ -666,6 +808,15 @@ public final class BraveShieldsMatcher {
     private static boolean domainMatches(String host, String ruleDomain) {
         if (host.equals(ruleDomain)) {
             return true;
+        }
+        if (ruleDomain.endsWith(".*") && ruleDomain.length() > 2) {
+            String prefix = ruleDomain.substring(0, ruleDomain.length() - 2);
+            String reg = registrableDomain(host);
+            int dot = reg.indexOf('.');
+            String regBase = dot > 0 ? reg.substring(0, dot) : reg;
+            return regBase.equals(prefix)
+                    || host.startsWith(prefix + ".")
+                    || host.contains("." + prefix + ".");
         }
         return host.length() > ruleDomain.length()
                 && host.endsWith(ruleDomain)

@@ -62,7 +62,7 @@ public class VeloDnsVpnService extends VpnService {
             return null;
         }
         if (VeloConfig.getDnsMode(ctx) == SecureDnsConfig.MODE_AUTOMATIC) {
-            return null;
+            return detectOpportunisticEndpoint(ctx);
         }
         int idx = VeloConfig.getDnsProviderIndex(ctx);
         if (idx == SecureDnsConfig.PROVIDER_CUSTOM) {
@@ -71,12 +71,28 @@ public class VeloDnsVpnService extends VpnService {
         return SecureDnsConfig.presetEndpoint(idx);
     }
 
+    public static boolean isVpnPermissionGranted(Context ctx) {
+        if (ctx == null) {
+            return false;
+        }
+        try {
+            return VpnService.prepare(ctx) == null;
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "VPN permission check failed", e);
+            return false;
+        }
+    }
+
     public static String getSecureDnsSubtitle(Context ctx) {
         if (ctx == null || !VeloConfig.isDnsEnabled(ctx)) {
             return "Đang tắt";
         }
+        if (!RUNNING.get() && !isVpnPermissionGranted(ctx)) {
+            return "Chạm để kích hoạt";
+        }
         if (VeloConfig.getDnsMode(ctx) == SecureDnsConfig.MODE_AUTOMATIC) {
-            return "Nhà cung cấp dịch vụ hiện tại";
+            SecureDnsConfig.Endpoint ep = detectOpportunisticEndpoint(ctx);
+            return ep != null ? ("Tự động • " + ep.label) : "Tự động";
         }
         int idx = VeloConfig.getDnsProviderIndex(ctx);
         if (idx == SecureDnsConfig.PROVIDER_CUSTOM) {
@@ -147,30 +163,27 @@ public class VeloDnsVpnService extends VpnService {
     private static SecureDnsConfig.Endpoint detectOpportunisticEndpoint(Context ctx) {
         try {
             ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (cm == null) {
-                return null;
-            }
-            Network net = cm.getActiveNetwork();
-            if (net == null) {
-                return null;
-            }
-            LinkProperties lp = cm.getLinkProperties(net);
-            if (lp == null) {
-                return null;
-            }
-            List<InetAddress> servers = lp.getDnsServers();
-            if (servers != null) {
-                for (InetAddress addr : servers) {
-                    SecureDnsConfig.Endpoint ep = SecureDnsConfig.opportunisticForDnsIp(addr.getHostAddress());
-                    if (ep != null) {
-                        return ep;
+            if (cm != null) {
+                Network net = cm.getActiveNetwork();
+                if (net != null) {
+                    LinkProperties lp = cm.getLinkProperties(net);
+                    if (lp != null) {
+                        List<InetAddress> servers = lp.getDnsServers();
+                        if (servers != null) {
+                            for (InetAddress addr : servers) {
+                                SecureDnsConfig.Endpoint ep = SecureDnsConfig.opportunisticForDnsIp(addr.getHostAddress());
+                                if (ep != null) {
+                                    return ep;
+                                }
+                            }
+                        }
                     }
                 }
             }
         } catch (RuntimeException e) {
             VeloLog.w(TAG, "Opportunistic DNS detection skipped", e);
         }
-        return null;
+        return SecureDnsConfig.opportunisticOrDefaultForDnsIp(null);
     }
 
     public static void onBrowserDestroy(Activity activity) {
@@ -251,7 +264,7 @@ public class VeloDnsVpnService extends VpnService {
         try {
             Builder builder = new Builder()
                     .setSession("Velo DNS (" + ep.label + ")")
-                    .setMtu(1500)
+                    .setMtu(4096)
                     .addAddress(TUN_ADDR, 30)
                     .addDnsServer(VIRTUAL_DNS)
                     .addRoute(VIRTUAL_DNS, 32)
@@ -287,7 +300,7 @@ public class VeloDnsVpnService extends VpnService {
     private void runTunLoop(ParcelFileDescriptor pfd) {
         final FileInputStream in = new FileInputStream(pfd.getFileDescriptor());
         final FileOutputStream out = new FileOutputStream(pfd.getFileDescriptor());
-        byte[] buf = new byte[2048];
+        byte[] buf = new byte[4096];
         try {
             while (RUNNING.get() && !Thread.currentThread().isInterrupted()) {
                 int len = in.read(buf);

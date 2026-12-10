@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.5 (2026-12-10)
+
+- **Chế độ PiP chuẩn chỉ kích hoạt khi video ở chế độ toàn màn hình:** Tắt hoàn toàn tự động PiP trên trang web thường (`setAutoEnterEnabled(false)` và chặn `onUserLeaveHint` khi chưa mở toàn màn hình), loại bỏ triệt để hiện tượng thu nhỏ cả trang web ra màn hình chính. Khi video mở toàn màn hình (`WebChromeClient.onShowCustomView` hoặc trình phát `VeloCinemaPlayerActivity`), nhấn/vuốt ra màn hình chính sẽ tự động vào PiP 100% chỉ còn khung hình video sạch kèm 3 nút điều khiển phát/tua.
+- **Sửa lỗi & nâng cấp DNS bảo mật DoH + Chặn quảng cáo (5.874 quy tắc):**
+  - **DNS DoH:** Sửa lỗi bind socket trước `VpnService.protect(Socket)`, tăng MTU tunnel cục bộ lên `4096` (không rơi gói EDNS0/HTTPS lớn), bỏ fallback UDP port 53 chống nhà mạng đầu độc DNS, sửa chế độ Tự động tự dùng Cloudflare DoH trên mạng router nội bộ (`192.168.x.x`), hiển thị đúng trạng thái kích hoạt và bổ sung **AdGuard DNS** + **Quad9**.
+  - **Chặn quảng cáo:** Sửa 4 lỗi phân tích bộ lọc trong `BraveShieldsMatcher` (`||domain/path/*` không còn chặn nhầm toàn bộ domain như `rte.ie`/`cloudfront.net`; `$badfilter` không còn chặn nhầm CDN `cnstrc.com`/`fastly.net`; `@@...$ghide` chỉ tắt CSS ẩn chung thay vì mở khóa quảng cáo mạng trên 417 trang; hỗ trợ đầy đủ `$redirect=`, `$denyallow=`, `$popup`/`$popunder`), trả phản hồi giả lập đúng MIME (`noopjs`, ảnh GIF trong suốt 1×1, CORS header) và bổ sung các mạng quảng cáo/popunder phổ biến tại Việt Nam.
+- **Tối ưu mượt mà & tương thích 100% trang web:** Nạp bộ lọc bất đồng bộ giúp mở app tức thì, tự tạm dừng WebView tab nền tiết kiệm CPU/pin, làm sạch User-Agent chuẩn Chrome Mobile (xóa `; wv` / `Version/4.0` để đăng nhập Google/Cloudflare không bị chặn), tự động fallback HTTP cho các trang `.gov.vn`/`.edu.vn`/LAN `192.168.1.1` chưa có HTTPS, hỗ trợ cookie đăng nhập SSO, cửa sổ OAuth `window.open`, video bản quyền DRM (`EME`) và `intent://` fallback URL.
+
 ## v1.0.4 (2026-12-10)
 
 - **Sửa PiP chỉ còn video, không còn lộ cả trang web:** Cô lập DOM giờ ưu tiên `adoptedStyleSheets` (không bị CSP `style-src` chặn) với fallback `<style>`, tự đặt inline-style toàn màn hình cho thẻ `<video>` (hoạt động cả trong Shadow DOM), duyệt chuỗi tổ tiên xuyên qua shadow root, và chọn đúng thẻ video đang phát khi `activeVid` đã bị gỡ khỏi DOM.

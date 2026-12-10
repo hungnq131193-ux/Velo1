@@ -45,9 +45,14 @@ public final class BraveShieldsEngine {
 
     private static final BraveShieldsMatcher MATCHER = new BraveShieldsMatcher();
     private static final AtomicBoolean INITIALIZED = new AtomicBoolean(false);
+    private static final java.util.concurrent.CountDownLatch INIT_LATCH = new java.util.concurrent.CountDownLatch(1);
     private static final AtomicLong TOTAL_BLOCKED = new AtomicLong(0);
     private static final AtomicLong BYTES_SAVED = new AtomicLong(0);
     private static final ConcurrentHashMap<String, Integer> SITE_BLOCKED_COUNTS = new ConcurrentHashMap<String, Integer>();
+
+    private static volatile String cachedLastCssUrl = "";
+    private static volatile boolean cachedLastCookieFlag = true;
+    private static volatile String cachedLastCssB64 = "";
 
     private static volatile Context appContext;
     private static volatile String lastActivePageUrl = "";
@@ -75,12 +80,30 @@ public final class BraveShieldsEngine {
         if (disabled != null) {
             MATCHER.setDisabledSites(disabled);
         }
-        reloadRulesSync(appContext);
+        Thread loader = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    reloadRulesSync(appContext);
+                } finally {
+                    INIT_LATCH.countDown();
+                }
+            }
+        }, "VeloShieldsInit");
+        loader.setDaemon(true);
+        loader.start();
     }
 
     private static void ensureInitialized() {
         if (!INITIALIZED.get() && appContext != null) {
             init(appContext);
+        }
+        if (INIT_LATCH.getCount() > 0L) {
+            try {
+                INIT_LATCH.await(1500L, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -106,6 +129,8 @@ public final class BraveShieldsEngine {
                 }
             }
             VeloLog.i(TAG, "Loaded " + MATCHER.getRuleCount() + " rules in " + (System.currentTimeMillis() - t0) + "ms");
+            cachedLastCssUrl = "";
+            cachedLastCssB64 = "";
         } catch (IOException e) {
             VeloLog.e(TAG, "Error loading Brave Shields rules", e);
         }
@@ -133,32 +158,103 @@ public final class BraveShieldsEngine {
         if (uri == null) {
             return false;
         }
+        String reqUrl = uri.toString();
         boolean isMainFrame = req.isForMainFrame();
-        if (isMainFrame && !incognitoProcess) {
-            String u = uri.toString();
-            if (u.startsWith("http://") || u.startsWith("https://")) {
-                lastActivePageUrl = u;
+        String effectivePage = pageUrl;
+        if (isMainFrame) {
+            effectivePage = reqUrl;
+            if (!incognitoProcess && (reqUrl.startsWith("http://") || reqUrl.startsWith("https://"))) {
+                lastActivePageUrl = reqUrl;
+            }
+        } else if (effectivePage == null || effectivePage.isEmpty() || effectivePage.startsWith("velo://")) {
+            java.util.Map<String, String> hdrs = req.getRequestHeaders();
+            if (hdrs != null) {
+                String ref = hdrs.get("Referer");
+                if (ref != null && !ref.isEmpty()) {
+                    effectivePage = ref;
+                }
             }
         }
-        return evaluateBlock(uri.toString(), pageUrl, isMainFrame);
+        return evaluateBlock(reqUrl, effectivePage, isMainFrame, false);
     }
 
     public static boolean shouldBlockPopup(String url, String pageUrl) {
-        return evaluateBlock(url, pageUrl, false);
+        return evaluateBlock(url, pageUrl, false, true);
     }
 
-    private static boolean evaluateBlock(String url, String pageUrl, boolean isMainFrame) {
+    private static boolean evaluateBlock(String url, String pageUrl, boolean isMainFrame, boolean isPopup) {
         Context ctx = appContext;
         if (ctx != null && !VeloConfig.isBraveShieldsEnabled(ctx)) {
             return false;
         }
         ensureInitialized();
         boolean aggressive = ctx == null || VeloConfig.isBraveAggressive(ctx);
-        boolean blocked = MATCHER.shouldBlock(url, pageUrl, isMainFrame, aggressive);
+        boolean blocked = isPopup
+                ? MATCHER.shouldBlockPopup(url, pageUrl, aggressive)
+                : MATCHER.shouldBlock(url, pageUrl, isMainFrame, aggressive);
         if (blocked) {
             recordBlocked(pageUrl);
         }
         return blocked;
+    }
+
+    public static String getCosmeticCssBase64(String pageUrl) {
+        Context ctx = appContext;
+        if (ctx != null && !VeloConfig.isBraveShieldsEnabled(ctx)) {
+            return "";
+        }
+        ensureInitialized();
+        boolean cookieBlock = ctx == null || VeloConfig.isBraveCookieBlockEnabled(ctx);
+        String host = BraveShieldsMatcher.extractHost(pageUrl);
+        if (host.isEmpty()) {
+            return "";
+        }
+        if (host.equals(cachedLastCssUrl) && cookieBlock == cachedLastCookieFlag) {
+            return cachedLastCssB64;
+        }
+        String css = MATCHER.buildCosmeticCss(pageUrl, cookieBlock);
+        String b64 = css.isEmpty() ? ""
+                : android.util.Base64.encodeToString(css.getBytes(StandardCharsets.UTF_8), android.util.Base64.NO_WRAP);
+        cachedLastCssUrl = host;
+        cachedLastCookieFlag = cookieBlock;
+        cachedLastCssB64 = b64;
+        return b64;
+    }
+
+    private static final byte[] TRANSPARENT_GIF_1X1 = {
+            0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, (byte) 0x80, 0x00, 0x00,
+            0x00, 0x00, 0x00, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, 0x21, (byte) 0xF9, 0x04,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
+            0x00, 0x02, 0x02, 0x44, 0x01, 0x00, 0x3B
+    };
+
+    public static android.webkit.WebResourceResponse createBlockedResponse(WebResourceRequest req) {
+        String path = "";
+        String accept = "";
+        if (req != null) {
+            if (req.getUrl() != null && req.getUrl().getPath() != null) {
+                path = req.getUrl().getPath().toLowerCase(java.util.Locale.ROOT);
+            }
+            java.util.Map<String, String> hdrs = req.getRequestHeaders();
+            if (hdrs != null && hdrs.get("Accept") != null) {
+                accept = hdrs.get("Accept").toLowerCase(java.util.Locale.ROOT);
+            }
+        }
+        java.util.Map<String, String> respHeaders = new java.util.HashMap<String, String>(4);
+        respHeaders.put("Access-Control-Allow-Origin", "*");
+        respHeaders.put("Cache-Control", "no-store");
+        if (accept.startsWith("image/") || path.endsWith(".gif") || path.endsWith(".png")
+                || path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".webp")
+                || path.endsWith(".ico")) {
+            return new android.webkit.WebResourceResponse("image/gif", null, 200, "OK",
+                    respHeaders, new java.io.ByteArrayInputStream(TRANSPARENT_GIF_1X1));
+        }
+        if (path.endsWith(".js") || accept.contains("javascript")) {
+            return new android.webkit.WebResourceResponse("application/javascript", "UTF-8", 200, "OK",
+                    respHeaders, new java.io.ByteArrayInputStream(new byte[0]));
+        }
+        return new android.webkit.WebResourceResponse("text/plain", "UTF-8", 200, "OK",
+                respHeaders, new java.io.ByteArrayInputStream(new byte[0]));
     }
 
     public static String getCosmeticCss(String pageUrl) {
@@ -234,6 +330,8 @@ public final class BraveShieldsEngine {
 
     public static void setSiteShieldsEnabled(Context ctx, String domainOrUrl, boolean enabled, boolean incognito) {
         MATCHER.setSiteShieldsEnabled(domainOrUrl, enabled);
+        cachedLastCssUrl = "";
+        cachedLastCssB64 = "";
         if (!incognito && !incognitoProcess && ctx != null) {
             statsPrefs(ctx).edit()
                     .putStringSet(KEY_DISABLED_SITES, new HashSet<String>(MATCHER.getDisabledSitesSnapshot()))
@@ -296,7 +394,7 @@ public final class BraveShieldsEngine {
                 conn = (HttpURLConnection) new URL(urlStr).openConnection();
                 conn.setConnectTimeout(7000);
                 conn.setReadTimeout(10000);
-                conn.setRequestProperty("User-Agent", "Velo/1.0.4 Android");
+                conn.setRequestProperty("User-Agent", "Velo/1.0.5 Android");
                 if (conn.getResponseCode() == 200) {
                     try (InputStream in = new BufferedInputStream(conn.getInputStream(), 16384)) {
                         ByteArrayOutputStream baos = new ByteArrayOutputStream();

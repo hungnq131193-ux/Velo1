@@ -188,14 +188,23 @@ public class VeloSettingsActivity extends Activity {
                 }));
 
         body.addView(makeActionCard(VeloIcons.DNS, "Sử dụng DNS bảo mật (DoH)",
-                "Mã hóa truy vấn DNS, chống chặn trang", new View.OnClickListener() {
+                VeloDnsVpnService.getSecureDnsSubtitle(this), new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         VeloSecureDnsActivity.launch(VeloSettingsActivity.this);
                     }
                 }));
 
-        TextView about = ChromeTheme.text(this, "Velo Browser 1.0.4 • com.velo.browser", 12f,
+        String verName = "1.0.5";
+        try {
+            String pkgVer = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (!TextUtils.isEmpty(pkgVer)) {
+                verName = pkgVer;
+            }
+        } catch (RuntimeException | android.content.pm.PackageManager.NameNotFoundException e) {
+            VeloLog.w("VeloSettings", "Package version lookup fallback", e);
+        }
+        TextView about = ChromeTheme.text(this, "Velo Browser " + verName + " • com.velo.browser", 12f,
                 ChromeTheme.textSecondary(this, incognito), false);
         about.setGravity(Gravity.CENTER);
         about.setPadding(0, dp(20), 0, dp(4));

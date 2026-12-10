@@ -17,13 +17,17 @@ public final class SecureDnsConfig {
     public static final int PROVIDER_GOOGLE = 2;
     public static final int PROVIDER_CLOUDFLARE = 3;
     public static final int PROVIDER_CLEANBROWSING = 4;
+    public static final int PROVIDER_ADGUARD = 5;
+    public static final int PROVIDER_QUAD9 = 6;
 
     public static final String[] DROPDOWN_LABELS = {
             "Tùy chỉnh",
             "OpenDNS",
             "Google (Public DNS)",
             "Cloudflare (1.1.1.1)",
-            "CleanBrowsing (Family Filter)"
+            "CleanBrowsing (Family Filter)",
+            "AdGuard DNS (Chặn quảng cáo)",
+            "Quad9 (Bảo mật)"
     };
 
     public static final class Endpoint {
@@ -60,6 +64,14 @@ public final class SecureDnsConfig {
             "CleanBrowsing (Family Filter)", "doh.cleanbrowsing.org", 443, "/doh/family-filter/",
             new String[]{"185.228.168.168", "185.228.169.168"}, true);
 
+    private static final Endpoint EP_ADGUARD = new Endpoint(
+            "AdGuard DNS (Chặn quảng cáo)", "dns.adguard-dns.com", 443, "/dns-query",
+            new String[]{"94.140.14.14", "94.140.15.15"}, true);
+
+    private static final Endpoint EP_QUAD9 = new Endpoint(
+            "Quad9 (Bảo mật)", "dns.quad9.net", 443, "/dns-query",
+            new String[]{"9.9.9.9", "149.112.112.112"}, true);
+
     private SecureDnsConfig() {
     }
 
@@ -71,6 +83,10 @@ public final class SecureDnsConfig {
                 return EP_GOOGLE;
             case PROVIDER_CLEANBROWSING:
                 return EP_CLEANBROWSING;
+            case PROVIDER_ADGUARD:
+                return EP_ADGUARD;
+            case PROVIDER_QUAD9:
+                return EP_QUAD9;
             case PROVIDER_CLOUDFLARE:
             default:
                 return EP_CLOUDFLARE;
@@ -161,6 +177,17 @@ public final class SecureDnsConfig {
         if ("185.228.168.168".equals(t) || "185.228.169.168".equals(t)) {
             return EP_CLEANBROWSING;
         }
+        if ("94.140.14.14".equals(t) || "94.140.15.15".equals(t)) {
+            return EP_ADGUARD;
+        }
+        if ("9.9.9.9".equals(t) || "149.112.112.112".equals(t)) {
+            return EP_QUAD9;
+        }
         return null;
+    }
+
+    public static Endpoint opportunisticOrDefaultForDnsIp(String ip) {
+        Endpoint matched = opportunisticForDnsIp(ip);
+        return matched != null ? matched : EP_CLOUDFLARE;
     }
 }

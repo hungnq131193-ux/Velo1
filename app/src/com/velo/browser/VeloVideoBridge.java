@@ -55,6 +55,7 @@ public final class VeloVideoBridge {
         void onVideoAvailableChanged(WebView webView, boolean available);
         void onPipChromeHiddenChanged(boolean hiddenForPip);
         boolean isIncognito();
+        boolean isVideoFullscreen();
     }
 
     private static final class TabMediaState {
@@ -152,7 +153,7 @@ public final class VeloVideoBridge {
     }
 
     public static void onResourceRequest(final WebView webView, String resourceUrl, String pageUrl) {
-        if (resourceUrl == null) {
+        if (resourceUrl == null || VeloVideoSniffer.classifyMediaUrl(resourceUrl) <= 0) {
             return;
         }
         String before = pageUrl != null ? SNIFFER.resolveBestUrl(pageUrl, null) : null;
@@ -189,17 +190,25 @@ public final class VeloVideoBridge {
     }
 
     /**
-     * Enters True Video-Only Picture-in-Picture when user presses Home while video plays.
+     * Strict policy: OS Picture-in-Picture to the Home screen is allowed ONLY when the video
+     * is currently in fullscreen mode ({@code hasFullscreenCustomView == true}), never on an inline webpage.
+     */
+    public static boolean shouldAllowOsPip(boolean hasFullscreenCustomView) {
+        return hasFullscreenCustomView;
+    }
+
+    /**
+     * Enters OS Picture-in-Picture when user leaves to Home screen ONLY while video is in fullscreen mode.
      */
     public static boolean onUserLeaveHint(Activity act, WebView activeWebView, View fullscreenCustomView) {
         if (act == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O || act.isInPictureInPictureMode()) {
             return false;
         }
-        if (fullscreenCustomView != null || isVideoPlaying(activeWebView)) {
-            enterVideoOnlyPip(act, activeWebView, fullscreenCustomView, true);
-            return true;
+        if (!shouldAllowOsPip(fullscreenCustomView != null)) {
+            return false;
         }
-        return false;
+        enterVideoOnlyPip(act, activeWebView, fullscreenCustomView, true);
+        return true;
     }
 
     public static boolean isDomPipIsolatedResult(String jsEvalResult) {
@@ -209,8 +218,17 @@ public final class VeloVideoBridge {
     public static void enterVideoOnlyPip(final Activity act, final WebView webView,
                                          final View fullscreenCustomView, boolean immediateForHomeLeave) {
         if (act == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            if (act != null) {
+            if (act != null && !immediateForHomeLeave) {
                 Toast.makeText(act, "Thiết bị không hỗ trợ PiP", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+        if (!shouldAllowOsPip(fullscreenCustomView != null)) {
+            if (!immediateForHomeLeave) {
+                if (webView != null) {
+                    webView.evaluateJavascript("if(window.__veloOpenCinema)window.__veloOpenCinema();", null);
+                }
+                Toast.makeText(act, "Mở video toàn màn hình rồi ra màn hình chính để bật PiP", Toast.LENGTH_SHORT).show();
             }
             return;
         }
@@ -218,66 +236,19 @@ public final class VeloVideoBridge {
         if (st != null && st.callback != null) {
             st.callback.onPipChromeHiddenChanged(true);
         }
-
-        // Case 1: WebChromeClient fullscreen video view is active -> already 100% pure video container
-        if (fullscreenCustomView != null) {
-            doEnterOsPip(act, st, false);
-            return;
+        if (webView != null) {
+            webView.evaluateJavascript("if(window.__veloSetFsPipClean)window.__veloSetFsPipClean(true,true);", null);
         }
-
-        if (webView == null) {
-            doEnterOsPip(act, st, true);
-            return;
-        }
-
-        // Case 2: Inline WebView video (MSE / YouTube / HTML5) -> apply ancestor-chain DOM isolation
-        if (immediateForHomeLeave) {
-            // On Home gesture, OS requires enterPictureInPictureMode synchronously during onUserLeaveHint;
-            // pre-synced sourceRectHint crops immediately to the video box while JS strips surrounding DOM.
-            webView.evaluateJavascript("if(window.__veloEnterOsPip)window.__veloEnterOsPip("
-                    + (st != null && st.playing) + ");", null);
-            doEnterOsPip(act, st, true);
-            return;
-        }
-
-        // On explicit PiP button tap, wait for __veloEnterOsPip() + 1 animation frame so 0% webpage ever flashes!
-        webView.evaluateJavascript("if(window.__veloEnterOsPip)window.__veloEnterOsPip("
-                + (st != null && st.playing) + ");else false;",
-                new ValueCallback<String>() {
-                    @Override
-                    public void onReceiveValue(String value) {
-                        if (!isDomPipIsolatedResult(value)) {
-                            if (st != null && st.callback != null) {
-                                st.callback.onPipChromeHiddenChanged(false);
-                            }
-                            String fallbackStream = st != null ? SNIFFER.resolveBestUrl(st.pageUrl, st.domSrc) : null;
-                            if (!TextUtils.isEmpty(fallbackStream)) {
-                                boolean inc = st != null && st.callback != null && st.callback.isIncognito();
-                                String ua = webView.getSettings().getUserAgentString();
-                                VeloCinemaPlayerActivity.launch(act, fallbackStream,
-                                        st != null ? st.pageUrl : "", ua, st != null ? st.title : "", 0, inc);
-                            } else {
-                                Toast.makeText(act, "Chưa tìm thấy khung hình video để ghim PiP", Toast.LENGTH_SHORT).show();
-                            }
-                            return;
-                        }
-                        webView.postOnAnimation(new Runnable() {
-                            @Override
-                            public void run() {
-                                // After __veloEnterOsPip pins video to full viewport, pass full WebView rect
-                                doEnterOsPip(act, st, false);
-                            }
-                        });
-                    }
-                });
+        doEnterOsPip(act, st, fullscreenCustomView);
     }
 
-    private static void doEnterOsPip(Activity act, TabMediaState st, boolean useInlineSourceRect) {
+    private static void doEnterOsPip(Activity act, TabMediaState st, View fullscreenCustomView) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return;
         }
         try {
-            PictureInPictureParams params = buildPipParams(act, st, st != null && st.playing, useInlineSourceRect);
+            Rect fsRect = computeFullscreenViewRect(fullscreenCustomView);
+            PictureInPictureParams params = buildPipParams(act, st, true, fsRect);
             boolean entered = act.enterPictureInPictureMode(params);
             if (!entered && st != null && st.callback != null) {
                 st.callback.onPipChromeHiddenChanged(false);
@@ -290,16 +261,25 @@ public final class VeloVideoBridge {
         }
     }
 
+    private static Rect computeFullscreenViewRect(View v) {
+        if (v == null || v.getWidth() < 48 || v.getHeight() < 36) {
+            return null;
+        }
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        return new Rect(loc[0], loc[1], loc[0] + v.getWidth(), loc[1] + v.getHeight());
+    }
+
     private static PictureInPictureParams buildPipParams(Activity act, TabMediaState st,
-                                                         boolean autoEnter, boolean includeSourceRect) {
+                                                         boolean autoEnter, Rect sourceRect) {
         int vw = st != null ? st.videoW : 16;
         int vh = st != null ? st.videoH : 9;
         int[] clamped = PipIsolationController.clampAspectRatio(vw, vh);
         PictureInPictureParams.Builder b = new PictureInPictureParams.Builder()
                 .setAspectRatio(new Rational(clamped[0], clamped[1]))
                 .setActions(buildPipRemoteActions(act, st == null || st.playing));
-        if (includeSourceRect && st != null && st.lastScreenRect != null) {
-            b.setSourceRectHint(st.lastScreenRect);
+        if (sourceRect != null) {
+            b.setSourceRectHint(sourceRect);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             b.setAutoEnterEnabled(autoEnter);
@@ -333,33 +313,47 @@ public final class VeloVideoBridge {
         return actions;
     }
 
+    public static void syncBrowserPipState(Activity act, WebView webView, View fullscreenCustomView) {
+        if (act == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return;
+        }
+        TabMediaState st = webView != null ? STATES.get(webView) : null;
+        boolean allowAuto = shouldAllowOsPip(fullscreenCustomView != null);
+        Rect rect = (!act.isInPictureInPictureMode() && allowAuto)
+                ? computeFullscreenViewRect(fullscreenCustomView) : null;
+        try {
+            act.setPictureInPictureParams(buildPipParams(act, st, allowAuto, rect));
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            VeloLog.w(TAG, "Failed syncing browser PiP state", e);
+        }
+    }
+
     private static void syncLivePipParams(Activity act, TabMediaState st) {
         if (act == null || st == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return;
         }
+        boolean fs = st.callback != null && st.callback.isVideoFullscreen();
+        boolean allowAuto = shouldAllowOsPip(fs);
         try {
-            act.setPictureInPictureParams(buildPipParams(act, st, st.playing, !act.isInPictureInPictureMode()));
+            act.setPictureInPictureParams(buildPipParams(act, st, allowAuto, null));
         } catch (IllegalStateException | IllegalArgumentException e) {
             VeloLog.w(TAG, "Failed syncing live PiP params", e);
         }
     }
 
-    public static void onPipModeChanged(Activity act, WebView webView, boolean inPip) {
+    public static void onPipModeChanged(Activity act, WebView webView, View fullscreenCustomView, boolean inPip) {
         TabMediaState st = webView != null ? STATES.get(webView) : null;
         if (st != null && st.callback != null) {
             st.callback.onPipChromeHiddenChanged(inPip);
         }
         if (webView != null) {
             if (inPip) {
-                webView.evaluateJavascript("if(window.__veloEnterOsPip)window.__veloEnterOsPip("
-                        + (st != null && st.playing) + ");", null);
+                webView.evaluateJavascript("if(window.__veloSetFsPipClean)window.__veloSetFsPipClean(true,true);", null);
             } else {
-                webView.evaluateJavascript("if(window.__veloExitOsPip)window.__veloExitOsPip();", null);
+                webView.evaluateJavascript("if(window.__veloSetFsPipClean)window.__veloSetFsPipClean(false,false);", null);
             }
         }
-        if (st != null) {
-            syncLivePipParams(act, st);
-        }
+        syncBrowserPipState(act, webView, fullscreenCustomView);
     }
 
     public static void handlePipControlBroadcast(Activity act, WebView webView, String action) {
@@ -437,19 +431,17 @@ public final class VeloVideoBridge {
         sub.setPadding(0, ChromeTheme.dp(act, 4), 0, ChromeTheme.dp(act, 12));
         sheet.addView(sub);
 
-        sheet.addView(actionRow(act, incognito, dark, VeloIcons.PIP, "Ghim hình trong hình (PiP)",
-                "Chỉ hiển thị đúng khung hình video nổi trên màn hình",
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        dialog.dismiss();
-                        if (!TextUtils.isEmpty(sniffedUrl) && fullscreenCustomView == null) {
-                            enterVideoOnlyPip(act, wv, null, false);
-                        } else {
+        if (fullscreenCustomView != null) {
+            sheet.addView(actionRow(act, incognito, dark, VeloIcons.PIP, "Ghim hình trong hình (PiP)",
+                    "Đang ở chế độ toàn màn hình • Ghim video ra màn hình chính",
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            dialog.dismiss();
                             enterVideoOnlyPip(act, wv, fullscreenCustomView, false);
                         }
-                    }
-                }));
+                    }));
+        }
 
         sheet.addView(actionRow(act, incognito, dark, VeloIcons.PLAY, "Mở trình phát Cinema toàn màn hình",
                 "Xoay ngang, cử chỉ vuốt độ sáng, âm lượng và tua nhanh",
@@ -722,11 +714,7 @@ public final class VeloVideoBridge {
                     boolean inc = state.callback != null && state.callback.isIncognito();
                     String ua = webView.getSettings().getUserAgentString();
                     String resolved = SNIFFER.resolveBestUrl(pageUrl, domSrc);
-                    if ("pip".equals(action)) {
-                        if (ctx instanceof Activity) {
-                            enterVideoOnlyPip((Activity) ctx, webView, null, false);
-                        }
-                    } else if ("download".equals(action)) {
+                    if ("download".equals(action)) {
                         if (TextUtils.isEmpty(resolved)) {
                             Toast.makeText(ctx, "Phát video thêm vài giây để bắt luồng tải", Toast.LENGTH_SHORT).show();
                             return;

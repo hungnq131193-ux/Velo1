@@ -16,7 +16,24 @@ public class UrlSecurityAndStorageTest {
         assert "http://127.0.0.1:8765/pip.html".equals(UrlClassifier.resolveInput("http://127.0.0.1:8765/pip.html", tpl));
         assert "https://example.com/a".equals(UrlClassifier.upgradeExternalHttpToHttps("http://example.com/a"));
         assert "http://127.0.0.1:8080/x".equals(UrlClassifier.upgradeExternalHttpToHttps("http://127.0.0.1:8080/x"));
+        assert "http://192.168.1.1".equals(UrlClassifier.resolveInput("192.168.1.1", tpl))
+                : "Private LAN / router IP must open directly via http://";
+        assert "http://192.168.0.1:8080/admin".equals(UrlClassifier.upgradeExternalHttpToHttps("http://192.168.0.1:8080/admin"))
+                : "Private LAN HTTP URL must not be force-upgraded to broken HTTPS";
+        assert "http://legacy.gov.vn/tin".equals(UrlClassifier.toHttpFallbackUrl("https://legacy.gov.vn/tin"));
         assert "vnexpress.net".equals(UrlClassifier.formatDisplayHost("https://www.vnexpress.net/tin-tuc?a=1"));
+
+        // 1b. Clean Chrome Android User-Agent (no "; wv" or "Version/4.0" WebView block triggers)
+        String rawWvUa = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UQ1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.135 Mobile Safari/537.36";
+        String cleanUa = UrlClassifier.buildCleanMobileUserAgent(rawWvUa);
+        assert !cleanUa.contains("; wv") && !cleanUa.contains("Version/4.0") && cleanUa.contains("Chrome/131.0.6778.135 Mobile Safari/537.36")
+                : "Clean UA must strip WebView markers while preserving Chrome version: " + cleanUa;
+
+        // 1c. Safe intent:// browser_fallback_url extraction (blocks javascript:/file: injection)
+        String shopeeIntent = "intent://product/99#Intent;scheme=shopeevn;package=com.shopee.vn;S.browser_fallback_url=https%3A%2F%2Fshopee.vn%2Fproduct%2F99;end";
+        assert "https://shopee.vn/product/99".equals(UrlClassifier.extractIntentFallbackUrl(shopeeIntent));
+        String xssIntent = "intent://x#Intent;scheme=bad;S.browser_fallback_url=javascript%3Aalert(1);end";
+        assert UrlClassifier.extractIntentFallbackUrl(xssIntent) == null;
 
         // 2. JS Bridge Guard: token + main-frame origin + 2500ms user gesture
         String tok = JsBridgeGuard.newSessionToken();
