@@ -17,36 +17,36 @@ import android.widget.TextView;
  */
 public final class VeloTheme {
 
-    // Light tokens (M3)
+    // Light tokens (1.0.9 refresh: soft neutral surfaces + indigo accent)
     public static final int LIGHT_BG = 0xFFFFFFFF;
     public static final int LIGHT_TOOLBAR = 0xFFFFFFFF;
-    public static final int LIGHT_OMNIBOX = 0xFFF1F3F4;
-    public static final int LIGHT_SURFACE = 0xFFF8F9FA;
+    public static final int LIGHT_OMNIBOX = 0xFFEFF1F6;
+    public static final int LIGHT_SURFACE = 0xFFF5F6FA;
     public static final int LIGHT_ELEVATED = 0xFFFFFFFF;
-    public static final int LIGHT_TEXT = 0xFF1F1F1F;
-    public static final int LIGHT_SECONDARY = 0xFF5F6368;
-    public static final int LIGHT_DIVIDER = 0xFFE0E2E7;
-    public static final int LIGHT_ACCENT = 0xFF0B57D0;
-    public static final int LIGHT_ACCENT_SOFT = 0xFFD3E3FD;
+    public static final int LIGHT_TEXT = 0xFF17191F;
+    public static final int LIGHT_SECONDARY = 0xFF656B78;
+    public static final int LIGHT_DIVIDER = 0xFFE7E9EF;
+    public static final int LIGHT_ACCENT = 0xFF3557E8;
+    public static final int LIGHT_ACCENT_SOFT = 0xFFE4EAFD;
 
-    // Dark tokens (M3 Dark)
-    public static final int DARK_BG = 0xFF1F1F1F;
-    public static final int DARK_TOOLBAR = 0xFF1F1F1F;
-    public static final int DARK_OMNIBOX = 0xFF303134;
-    public static final int DARK_SURFACE = 0xFF28292C;
-    public static final int DARK_ELEVATED = 0xFF2E3034;
-    public static final int DARK_TEXT = 0xFFE3E3E3;
-    public static final int DARK_SECONDARY = 0xFF9AA0A6;
-    public static final int DARK_DIVIDER = 0xFF3C4043;
-    public static final int DARK_ACCENT = 0xFFA8C7FA;
-    public static final int DARK_ACCENT_SOFT = 0xFF0842A0;
+    // Dark tokens
+    public static final int DARK_BG = 0xFF121317;
+    public static final int DARK_TOOLBAR = 0xFF17181D;
+    public static final int DARK_OMNIBOX = 0xFF25272D;
+    public static final int DARK_SURFACE = 0xFF1C1E23;
+    public static final int DARK_ELEVATED = 0xFF24262C;
+    public static final int DARK_TEXT = 0xFFECEDF1;
+    public static final int DARK_SECONDARY = 0xFF9EA3AF;
+    public static final int DARK_DIVIDER = 0xFF2F3138;
+    public static final int DARK_ACCENT = 0xFF93A9FF;
+    public static final int DARK_ACCENT_SOFT = 0xFF27315A;
 
-    // Incognito tokens (Incognito)
-    public static final int INCOGNITO_BG = 0xFF202124;
-    public static final int INCOGNITO_TOOLBAR = 0xFF35363A;
-    public static final int INCOGNITO_OMNIBOX = 0xFF202124;
-    public static final int INCOGNITO_SURFACE = 0xFF292A2D;
-    public static final int INCOGNITO_ELEVATED = 0xFF35363A;
+    // Incognito tokens (deep violet-grey)
+    public static final int INCOGNITO_BG = 0xFF16141B;
+    public static final int INCOGNITO_TOOLBAR = 0xFF1E1B25;
+    public static final int INCOGNITO_OMNIBOX = 0xFF2C2836;
+    public static final int INCOGNITO_SURFACE = 0xFF231F2B;
+    public static final int INCOGNITO_ELEVATED = 0xFF2B2734;
 
     private static volatile int forcedThemeMode = 0; // 0=System, 1=Light, 2=Dark
     private static volatile Typeface cachedRegular;
@@ -184,6 +184,42 @@ public final class VeloTheme {
             return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, mask);
         }
         return content != null ? content : rounded(ctx, 0, radiusDp, 0, 0);
+    }
+
+    /** Elevated rounded card: soft shadow via view elevation (no bitmaps, no extra APK weight). */
+    public static void card(android.view.View v, int fillColor, float radiusDp, float elevationDp, boolean dark) {
+        Context ctx = v.getContext();
+        v.setBackground(rounded(ctx, fillColor, radiusDp, dark ? 1 : 0, dark ? 0x14FFFFFF : 0));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            v.setElevation(dp(ctx, elevationDp));
+            v.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+        }
+    }
+
+    /** Small iOS/M3-style toggle track + knob drawn with plain shapes. */
+    public static android.view.View toggle(Context ctx, boolean on, int accent, int offTrack) {
+        android.widget.FrameLayout track = new android.widget.FrameLayout(ctx);
+        track.setBackground(rounded(ctx, on ? accent : offTrack, 12f, 0, 0));
+        android.view.View knob = new android.view.View(ctx);
+        knob.setBackground(rounded(ctx, 0xFFFFFFFF, 9f, 0, 0));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            knob.setElevation(dp(ctx, 1.5f));
+        }
+        android.widget.FrameLayout.LayoutParams klp = new android.widget.FrameLayout.LayoutParams(
+                dp(ctx, 18), dp(ctx, 18), android.view.Gravity.CENTER_VERTICAL
+                | (on ? android.view.Gravity.END : android.view.Gravity.START));
+        klp.leftMargin = dp(ctx, 3);
+        klp.rightMargin = dp(ctx, 3);
+        track.addView(knob, klp);
+        track.setLayoutParams(new android.widget.LinearLayout.LayoutParams(dp(ctx, 42), dp(ctx, 24)));
+        return track;
+    }
+
+    /** Vertical two-stop gradient (hero banners, brand wordmark backdrop). */
+    public static GradientDrawable gradient(int top, int bottom, float radiusPx) {
+        GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{top, bottom});
+        gd.setCornerRadius(radiusPx);
+        return gd;
     }
 
     public static TextView text(Context ctx, String str, float sp, int color, boolean mediumWeight) {

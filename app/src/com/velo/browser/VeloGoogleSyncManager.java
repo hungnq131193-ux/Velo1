@@ -127,14 +127,163 @@ public final class VeloGoogleSyncManager {
         ed.apply();
     }
 
+    /**
+     * Signed in = the Google session cookies really exist. A remembered e-mail alone (cookies cleared,
+     * session expired) used to show "signed in" while every Google page asked to log in again.
+     */
     public static boolean isGoogleSignedIn(Context ctx) {
         if (isExplicitlySignedOut(ctx)) {
             return false;
         }
-        if (hasGoogleAuthCookies(readGoogleCookieHeader())) {
-            return true;
+        return hasGoogleAuthCookies(readGoogleCookieHeader());
+    }
+
+    public static final String LIST_ACCOUNTS_URL =
+            "https://accounts.google.com/ListAccounts?gpsia=1&source=ChromiumBrowser&json=standard";
+
+    private static final java.util.regex.Pattern EMAIL_RE =
+            java.util.regex.Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
+
+    /** First signed-in account e-mail in a ListAccounts response, or "" when none. */
+    public static String parseListAccountsEmail(String body) {
+        if (body == null) {
+            return "";
         }
-        return ctx != null && !TextUtils.isEmpty(getAccountEmail(ctx));
+        java.util.regex.Matcher m = EMAIL_RE.matcher(body);
+        return m.find() ? m.group() : "";
+    }
+
+    /**
+     * Reads the signed-in account straight from Google (same endpoint desktop browsers use for their
+     * account chip) with the WebView cookies. Blocking: call from a worker thread.
+     */
+    public static String fetchSignedInEmailBlocking(String userAgent) {
+        String cookie;
+        try {
+            cookie = CookieManager.getInstance().getCookie("https://accounts.google.com");
+        } catch (RuntimeException e) {
+            return "";
+        }
+        if (!hasGoogleAuthCookies(cookie)) {
+            return "";
+        }
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL(LIST_ACCOUNTS_URL).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Cookie", cookie);
+            c.setRequestProperty("Origin", "https://www.google.com");
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            if (userAgent != null && !userAgent.isEmpty()) {
+                c.setRequestProperty("User-Agent", userAgent);
+            }
+            c.setFixedLengthStreamingMode(0);
+            c.getOutputStream().close();
+            if (c.getResponseCode() != 200) {
+                return "";
+            }
+            InputStream is = c.getInputStream();
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) > 0 && bos.size() < 256 * 1024) {
+                bos.write(buf, 0, n);
+            }
+            is.close();
+            return parseListAccountsEmail(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+        } catch (IOException | RuntimeException e) {
+            VeloLog.w(TAG, "ListAccounts probe failed", e);
+            return "";
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
+    }
+
+    private static final AtomicBoolean EMAIL_PROBE_BUSY = new AtomicBoolean(false);
+    private static volatile long lastEmailProbeMs = 0L;
+
+    public interface EmailCallback {
+        void onEmail(String email);
+    }
+
+    /**
+     * Refreshes the stored account e-mail from Google in the background (rate limited). The callback runs
+     * on the main thread with the e-mail, or "" when no account is signed in.
+     */
+    public static void refreshAccountEmailAsync(final Context ctx, final String userAgent, final boolean force,
+                                                final EmailCallback cb) {
+        if (ctx == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (!force && now - lastEmailProbeMs < 60_000L) {
+            return;
+        }
+        if (!EMAIL_PROBE_BUSY.compareAndSet(false, true)) {
+            return;
+        }
+        lastEmailProbeMs = now;
+        final Context app = ctx.getApplicationContext();
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String email;
+                try {
+                    email = fetchSignedInEmailBlocking(userAgent);
+                } finally {
+                    EMAIL_PROBE_BUSY.set(false);
+                }
+                if (!email.isEmpty()) {
+                    markFreshGoogleSignIn(app, email);
+                }
+                if (cb != null) {
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+                        @Override
+                        public void run() {
+                            cb.onEmail(email);
+                        }
+                    });
+                }
+            }
+        }, "VeloGoogleAccountProbe");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Host of a Google account / search page where a fresh sign-in may have happened. */
+    public static boolean isGoogleAccountHost(String url) {
+        String host = UrlClassifier.extractHost(url);
+        return host.equals("accounts.google.com") || host.equals("myaccount.google.com")
+                || host.equals("www.google.com") || host.equals("google.com")
+                || host.equals("www.google.com.vn") || host.equals("m.youtube.com")
+                || host.equals("www.youtube.com") || host.equals("mail.google.com");
+    }
+
+    /**
+     * Page-side shim for Google sign-in pages: WebView reports itself as "Android WebView" through
+     * navigator.userAgentData even when the UA string is a normal mobile browser one; make both agree.
+     */
+    public static String buildUaDataShim(String userAgent) {
+        String major = UrlClassifier.chromeMajor(userAgent);
+        return "(function(){try{if(!window.chrome){window.chrome={app:{isInstalled:false,"
+                + "InstallState:{DISABLED:'disabled',INSTALLED:'installed',NOT_INSTALLED:'not_installed'}},"
+                + "loadTimes:function(){return {};},csi:function(){return {};}};}}catch(e){}"
+                + "try{var n=navigator,d=n.userAgentData;"
+                + "var bad=!d||!d.brands||!d.brands.length||d.brands.some(function(b){return /WebView/i.test(b.brand);});"
+                + "if(!bad||n.__veloUaData)return;n.__veloUaData=1;"
+                + "var br=[{brand:'Chromium',version:'" + major + "'},{brand:'Google Chrome',version:'" + major + "'},{brand:'Not?A_Brand',version:'99'}];"
+                + "var fv=[{brand:'Chromium',version:'" + major + ".0.0.0'},{brand:'Google Chrome',version:'" + major + ".0.0.0'},{brand:'Not?A_Brand',version:'99.0.0.0'}];"
+                + "var o={brands:br,mobile:true,platform:'Android',"
+                + "getHighEntropyValues:function(h){return Promise.resolve({brands:br,mobile:true,platform:'Android',"
+                + "platformVersion:'13.0.0',architecture:'',bitness:'',model:'',uaFullVersion:'" + major + ".0.0.0',"
+                + "fullVersionList:fv,wow64:false});},toJSON:function(){return {brands:br,mobile:true,platform:'Android'};}};"
+                + "Object.defineProperty(Navigator.prototype,'userAgentData',{get:function(){return o;},configurable:true});"
+                + "}catch(e){}})()";
     }
 
     public static String getAccountEmail(Context ctx) {
@@ -262,7 +411,20 @@ public final class VeloGoogleSyncManager {
     }
 
     public static void onPageLoadedCheckSync(Context ctx, BrowserStorage storage, String url, boolean incognito) {
-        if (incognito || ctx == null || storage == null || !isSyncHistoryEnabled(ctx)) {
+        if (incognito || ctx == null || storage == null) {
+            return;
+        }
+        // Signing in from any normal tab (Gmail, YouTube, google.com...) counts as a Velo sign-in too.
+        if (isGoogleAccountHost(url) && hasGoogleAuthCookies(readGoogleCookieHeader())) {
+            boolean wasOut = isExplicitlySignedOut(ctx) || TextUtils.isEmpty(getAccountEmail(ctx));
+            if (wasOut && url != null && UrlClassifier.extractHost(url).equals("accounts.google.com")) {
+                prefs(ctx).edit().putBoolean(KEY_EXPLICIT_SIGNED_OUT, false).apply();
+            }
+            if (!isExplicitlySignedOut(ctx)) {
+                refreshAccountEmailAsync(ctx, null, wasOut, null);
+            }
+        }
+        if (!isSyncHistoryEnabled(ctx)) {
             return;
         }
         boolean signed = isGoogleSignedIn(ctx);

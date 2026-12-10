@@ -26,10 +26,11 @@ public class UiContractTest {
                 && rows.contains("Cài đặt");
 
         // Verify theme palette avoids legacy beige/serif AI tokens
+        assert rows.contains("Dịch trang") && rows.contains("Làm tối trang web");
         assert VeloTheme.LIGHT_BG == 0xFFFFFFFF : "Light toolbar/page must be pure #FFFFFF";
-        assert VeloTheme.LIGHT_OMNIBOX == 0xFFF1F3F4 : "Light omnibox pill must be #F1F3F4";
-        assert VeloTheme.DARK_BG == 0xFF1F1F1F : "Dark bg must be #1F1F1F";
-        assert VeloTheme.INCOGNITO_BG == 0xFF202124 : "Incognito bg must be #202124";
+        assert VeloTheme.LIGHT_OMNIBOX != VeloTheme.LIGHT_BG : "Omnibox pill must stand out from the toolbar";
+        assert VeloTheme.DARK_BG == 0xFF121317 : "1.0.9 dark bg";
+        assert VeloTheme.INCOGNITO_BG == 0xFF16141B : "1.0.9 incognito bg";
         System.out.println("UI_CONTRACT_TEST_PASSED");
     }
 }

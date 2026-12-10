@@ -1,13 +1,11 @@
 package com.velo.browser;
 
 import android.content.Context;
-import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
@@ -39,6 +37,8 @@ public final class OverflowMenu {
     public static final int ACTION_SHIELDS = 16;
     public static final int ACTION_SECURE_DNS = 17;
     public static final int ACTION_SETTINGS = 18;
+    public static final int ACTION_TRANSLATE = 19;
+    public static final int ACTION_TOGGLE_WEB_DARK = 20;
 
     public interface Callback {
         void onMenuAction(int actionId);
@@ -59,7 +59,9 @@ public final class OverflowMenu {
             "Tệp đã tải xuống",
             "Dấu trang",
             "Tìm trong trang",
+            "Dịch trang",
             "Trang web cho máy tính",
+            "Làm tối trang web",
             "Chặn quảng cáo",
             "DNS bảo mật",
             "Cài đặt"
@@ -83,6 +85,14 @@ public final class OverflowMenu {
     public static void show(Context ctx, View anchor, boolean incognito,
                             boolean canGoForward, boolean isBookmarked, boolean isLoading,
                             boolean isDesktopSite, long blockedCount, final Callback cb) {
+        show(ctx, anchor, incognito, canGoForward, isBookmarked, isLoading, isDesktopSite,
+                blockedCount, false, false, true, cb);
+    }
+
+    public static void show(Context ctx, View anchor, boolean incognito,
+                            boolean canGoForward, boolean isBookmarked, boolean isLoading,
+                            boolean isDesktopSite, long blockedCount, boolean isTranslated,
+                            boolean webDarkOn, boolean onWebPage, final Callback cb) {
         if (ctx == null || anchor == null) {
             return;
         }
@@ -95,22 +105,28 @@ public final class OverflowMenu {
 
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(VeloTheme.rounded(ctx, cardBg, 16f, 1, border));
-        card.setPadding(1, VeloTheme.dp(ctx, 4), 1, VeloTheme.dp(ctx, 6));
+        card.setBackground(VeloTheme.rounded(ctx, cardBg, 24f, dark ? 1 : 0, border));
+        card.setPadding(VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 8));
 
-        int width = VeloTheme.dp(ctx, 272);
+        int width = VeloTheme.dp(ctx, 284);
         final PopupWindow popup = new PopupWindow(card, width, ViewGroup.LayoutParams.WRAP_CONTENT, true);
-        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        popup.setElevation(VeloTheme.dp(ctx, 12));
+        // The popup background carries the rounded shape so the elevation shadow follows it.
+        popup.setBackgroundDrawable(card.getBackground());
+        card.setBackground(null);
+        popup.setElevation(VeloTheme.dp(ctx, 16));
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            popup.setEnterTransition(null);
+        }
+        popup.setAnimationStyle(android.R.style.Animation_Dialog);
         popup.setOutsideTouchable(true);
 
         // 1. Top 5-icon Quick Action Bar 
         LinearLayout quickBar = new LinearLayout(ctx);
         quickBar.setOrientation(LinearLayout.HORIZONTAL);
         quickBar.setGravity(Gravity.CENTER_VERTICAL);
-        quickBar.setMinimumHeight(VeloTheme.dp(ctx, 48));
-        quickBar.setPadding(VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 2),
-                VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 2));
+        quickBar.setMinimumHeight(VeloTheme.dp(ctx, 52));
+        quickBar.setPadding(VeloTheme.dp(ctx, 2), VeloTheme.dp(ctx, 2),
+                VeloTheme.dp(ctx, 2), VeloTheme.dp(ctx, 6));
 
         quickBar.addView(quickIcon(ctx, dark, VeloIcons.FORWARD, QUICK_LABELS.get(0),
                 canGoForward ? textPri : textSec, canGoForward, popup, cb, ACTION_FORWARD));
@@ -124,8 +140,6 @@ public final class OverflowMenu {
                 isLoading ? "Dừng tải" : QUICK_LABELS.get(4),
                 textPri, true, popup, cb, ACTION_RELOAD_OR_STOP));
         card.addView(quickBar);
-
-        card.addView(dividerView(ctx, border));
 
         // 2. Scrollable vertical list
         ScrollView scroll = new ScrollView(ctx);
@@ -141,7 +155,14 @@ public final class OverflowMenu {
         list.addView(menuRow(ctx, dark, VeloIcons.BOOKMARK, "Dấu trang", null, textPri, textSec, popup, cb, ACTION_BOOKMARKS));
         list.addView(dividerView(ctx, border));
         list.addView(menuRow(ctx, dark, VeloIcons.FIND, "Tìm trong trang", null, textPri, textSec, popup, cb, ACTION_FIND_IN_PAGE));
-        list.addView(desktopRow(ctx, dark, isDesktopSite, textPri, textSec, accent, popup, cb));
+        if (onWebPage) {
+            list.addView(menuRow(ctx, dark, VeloIcons.TRANSLATE, isTranslated ? "Xem bản gốc" : "Dịch trang",
+                    null, textPri, textSec, popup, cb, ACTION_TRANSLATE));
+        }
+        list.addView(toggleRow(ctx, dark, VeloIcons.MONITOR, "Trang web cho máy tính", isDesktopSite,
+                textPri, textSec, accent, popup, cb, ACTION_TOGGLE_DESKTOP));
+        list.addView(toggleRow(ctx, dark, VeloIcons.MOON, "Làm tối trang web", webDarkOn,
+                textPri, textSec, accent, popup, cb, ACTION_TOGGLE_WEB_DARK));
         list.addView(dividerView(ctx, border));
         list.addView(menuRow(ctx, dark, VeloIcons.SHIELD, "Chặn quảng cáo",
                 String.valueOf(blockedCount), textPri, accent, popup, cb, ACTION_SHIELDS));
@@ -176,13 +197,13 @@ public final class OverflowMenu {
                                   final Callback cb, final int actionId) {
         ImageView iv = new ImageView(ctx);
         iv.setImageDrawable(VeloIcons.stroke(ctx, path, 20, tint));
-        int p = VeloTheme.dp(ctx, 11);
+        int p = VeloTheme.dp(ctx, 12);
         iv.setPadding(p, p, p, p);
         iv.setContentDescription(desc);
         iv.setAlpha(enabled ? 1.0f : 0.35f);
         iv.setEnabled(enabled);
         if (enabled) {
-            iv.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 20f, dark));
+            iv.setBackground(VeloTheme.ripple(ctx, dark ? 0x14FFFFFF : 0x0B17191F, 22f, dark));
             iv.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -195,7 +216,10 @@ public final class OverflowMenu {
     }
 
     private static View applyWeight(View v, Context ctx) {
-        v.setLayoutParams(new LinearLayout.LayoutParams(0, VeloTheme.dp(ctx, 44), 1f));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, VeloTheme.dp(ctx, 44), 1f);
+        lp.leftMargin = VeloTheme.dp(ctx, 3);
+        lp.rightMargin = VeloTheme.dp(ctx, 3);
+        v.setLayoutParams(lp);
         return v;
     }
 
@@ -205,10 +229,10 @@ public final class OverflowMenu {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(VeloTheme.dp(ctx, 45));
-        row.setPadding(VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 10),
-                VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 10));
-        row.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 0f, dark));
+        row.setMinimumHeight(VeloTheme.dp(ctx, 46));
+        row.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 10),
+                VeloTheme.dp(ctx, 14), VeloTheme.dp(ctx, 10));
+        row.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 14f, dark));
 
         ImageView ic = new ImageView(ctx);
         ic.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 20, textPri));
@@ -219,7 +243,9 @@ public final class OverflowMenu {
         row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         if (badge != null && !badge.isEmpty()) {
-            TextView b = VeloTheme.text(ctx, badge, 12f, badgeColor, true);
+            TextView b = VeloTheme.text(ctx, badge, 11.5f, badgeColor, true);
+            b.setPadding(VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 3), VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 3));
+            b.setBackground(VeloTheme.rounded(ctx, VeloTheme.accentSoft(ctx, dark), 10f, 0, 0));
             row.addView(b);
         }
 
@@ -233,37 +259,33 @@ public final class OverflowMenu {
         return row;
     }
 
-    private static View desktopRow(Context ctx, boolean dark, boolean checked,
-                                   int textPri, int textSec, int accent,
-                                   final PopupWindow popup, final Callback cb) {
+    private static View toggleRow(Context ctx, boolean dark, String icon, String label, boolean checked,
+                                  int textPri, int textSec, int accent,
+                                  final PopupWindow popup, final Callback cb, final int actionId) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(VeloTheme.dp(ctx, 45));
-        row.setPadding(VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 6),
-                VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 6));
-        row.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 0f, dark));
+        row.setMinimumHeight(VeloTheme.dp(ctx, 46));
+        row.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 8),
+                VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 8));
+        row.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 14f, dark));
 
         ImageView ic = new ImageView(ctx);
-        ic.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.MONITOR, 20, textPri));
+        ic.setImageDrawable(VeloIcons.stroke(ctx, icon, 20, textPri));
         row.addView(ic, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 22), VeloTheme.dp(ctx, 22)));
 
-        TextView tv = VeloTheme.text(ctx, "Trang web cho máy tính", 15f, textPri, false);
+        TextView tv = VeloTheme.text(ctx, label, 15f, textPri, false);
         tv.setPadding(VeloTheme.dp(ctx, 16), 0, VeloTheme.dp(ctx, 8), 0);
         row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        CheckBox box = new CheckBox(ctx);
-        box.setChecked(checked);
-        box.setButtonTintList(ColorStateList.valueOf(checked ? accent : textSec));
-        box.setClickable(false);
-        box.setFocusable(false);
-        row.addView(box);
+        View sw = VeloTheme.toggle(ctx, checked, accent, dark ? 0xFF3A3D45 : 0xFFD5D8E0);
+        row.addView(sw);
 
         row.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 popup.dismiss();
-                if (cb != null) cb.onMenuAction(ACTION_TOGGLE_DESKTOP);
+                if (cb != null) cb.onMenuAction(actionId);
             }
         });
         return row;
@@ -274,8 +296,10 @@ public final class OverflowMenu {
         v.setBackgroundColor(color);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 1);
-        lp.topMargin = VeloTheme.dp(ctx, 3);
-        lp.bottomMargin = VeloTheme.dp(ctx, 3);
+        lp.topMargin = VeloTheme.dp(ctx, 4);
+        lp.bottomMargin = VeloTheme.dp(ctx, 4);
+        lp.leftMargin = VeloTheme.dp(ctx, 12);
+        lp.rightMargin = VeloTheme.dp(ctx, 12);
         v.setLayoutParams(lp);
         return v;
     }

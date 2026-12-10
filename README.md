@@ -1,4 +1,4 @@
-# Velo Browser (`com.velo.browser`) — v1.0.8
+# Velo Browser (`com.velo.browser`) — v1.0.9
 
 Trình duyệt Android thuần nguyên bản siêu nhẹ (< 2 MB, khởi động tức thì, lướt web mượt mà, tiết kiệm pin tối đa và không chứa thư viện theo dõi bên thứ ba):
 

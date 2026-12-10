@@ -100,6 +100,16 @@ public class VeloGoogleSyncActivity extends Activity {
         if (loginWebContainer != null && loginWebContainer.getVisibility() != View.VISIBLE) {
             rebuildDashboardCards();
         }
+        if (VeloGoogleSyncManager.isGoogleSignedIn(this)) {
+            VeloGoogleSyncManager.refreshAccountEmailAsync(this, null, false, new VeloGoogleSyncManager.EmailCallback() {
+                @Override
+                public void onEmail(String email) {
+                    if (!isFinishing() && loginWebContainer.getVisibility() != View.VISIBLE) {
+                        rebuildDashboardCards();
+                    }
+                }
+            });
+        }
     }
 
     private View buildLayout() {
@@ -384,6 +394,12 @@ public class VeloGoogleSyncActivity extends Activity {
         cm.setAcceptCookie(true);
         cm.setAcceptThirdPartyCookies(wv, true);
 
+        final String ua = s.getUserAgentString();
+        final String uaShim = VeloGoogleSyncManager.buildUaDataShim(ua);
+        VeloWebViewCompat.prepareForGoogleSignIn(wv, ua);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            s.setAlgorithmicDarkeningAllowed(false);
+        }
         wv.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
@@ -393,18 +409,23 @@ public class VeloGoogleSyncActivity extends Activity {
                     loginProgress.setVisibility(View.VISIBLE);
                     loginProgress.setProgress(Math.max(10, newProgress));
                 }
+                if (newProgress >= 10 && newProgress < 100) {
+                    view.evaluateJavascript(uaShim, null);
+                }
             }
         });
-
         wv.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return false;
+                String u = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
+                // Only web pages load inside the sign-in screen (no intent:// or app-store jumps).
+                return !(u.startsWith("https://") || u.startsWith("http://"));
             }
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 loginProgress.setVisibility(View.VISIBLE);
+                view.evaluateJavascript(uaShim, null);
                 if (url != null && (url.contains("ServiceLogin") || url.contains("signin")
                         || url.contains("AccountChooser") || url.contains("AddSession"))) {
                     sawSignInPromptPage = true;
@@ -412,12 +433,22 @@ public class VeloGoogleSyncActivity extends Activity {
             }
 
             @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                view.evaluateJavascript(uaShim, null);
+            }
+
+            @Override
             public void onPageFinished(final WebView view, final String url) {
                 CookieManager.getInstance().flush();
-                if (url != null && (url.contains("ServiceLogin") || url.contains("signin")
-                        || url.contains("AccountChooser") || url.contains("AddSession")
-                        || url.contains("Logout"))) {
-                    sawSignInPromptPage = true;
+                view.evaluateJavascript(uaShim, null);
+                String host = UrlClassifier.extractHost(url);
+                boolean stillSigningIn = "accounts.google.com".equals(host)
+                        && url != null && !url.contains("velo_login=1");
+                if (stillSigningIn) {
+                    if (url.contains("ServiceLogin") || url.contains("signin") || url.contains("AccountChooser")
+                            || url.contains("AddSession") || url.contains("Logout")) {
+                        sawSignInPromptPage = true;
+                    }
                     return;
                 }
                 if (!VeloGoogleSyncManager.hasGoogleAuthCookies(VeloGoogleSyncManager.readGoogleCookieHeader())) {
@@ -426,26 +457,7 @@ public class VeloGoogleSyncActivity extends Activity {
                 if (switchAccount && !sawSignInPromptPage) {
                     return;
                 }
-                String probeEmailJs = "(function(){"
-                        + "var t=(document.body&&document.body.innerText)||'';"
-                        + "var m=t.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/);"
-                        + "return m?m[0]:'';})();";
-                view.evaluateJavascript(probeEmailJs, new ValueCallback<String>() {
-                    @Override
-                    public void onReceiveValue(String value) {
-                        String found = cleanJsString(value);
-                        VeloGoogleSyncManager.markFreshGoogleSignIn(VeloGoogleSyncActivity.this, found);
-                        if (url != null && (url.contains("velo_login=1") || url.contains("myaccount.google.com"))) {
-                            VeloGoogleSyncManager.restoreLocalAccountSnapshotIfAvailable(
-                                    VeloGoogleSyncActivity.this, storage);
-                            VeloGoogleSyncManager.syncCloudDriveAsync(VeloGoogleSyncActivity.this, storage);
-                            Toast.makeText(VeloGoogleSyncActivity.this,
-                                    "Đăng nhập Google thành công!",
-                                    Toast.LENGTH_LONG).show();
-                            closeEmbeddedSignIn();
-                        }
-                    }
-                });
+                completeSignInIfReady(ua);
             }
         });
 
@@ -458,10 +470,71 @@ public class VeloGoogleSyncActivity extends Activity {
                 : VeloGoogleSyncManager.GOOGLE_SIGNIN_URL);
     }
 
+    private boolean signInCompleting = false;
+
+    /** Confirms the session with Google (account e-mail) and closes the sign-in screen. */
+    private void completeSignInIfReady(String ua) {
+        if (signInCompleting) {
+            return;
+        }
+        signInCompleting = true;
+        VeloGoogleSyncManager.refreshAccountEmailAsync(this, ua, true, new VeloGoogleSyncManager.EmailCallback() {
+            @Override
+            public void onEmail(String email) {
+                signInCompleting = false;
+                if (isFinishing() || loginWebView == null) {
+                    return;
+                }
+                if (TextUtils.isEmpty(email)) {
+                    // Cookies exist but Google does not list an account yet (e.g. 2-step page pending).
+                    return;
+                }
+                VeloGoogleSyncManager.markFreshGoogleSignIn(VeloGoogleSyncActivity.this, email);
+                VeloGoogleSyncManager.restoreLocalAccountSnapshotIfAvailable(VeloGoogleSyncActivity.this, storage);
+                VeloGoogleSyncManager.syncCloudDriveAsync(VeloGoogleSyncActivity.this, storage);
+                Toast.makeText(VeloGoogleSyncActivity.this, "Đã đăng nhập " + email, Toast.LENGTH_LONG).show();
+                closeEmbeddedSignIn();
+                if (!VeloGoogleSyncManager.hasBoundCloudDriveUri(VeloGoogleSyncActivity.this)) {
+                    offerDriveSyncSetup();
+                }
+            }
+        });
+    }
+
+    private void offerDriveSyncSetup() {
+        new AlertDialog.Builder(this)
+                .setTitle("Bật đồng bộ qua Google Drive?")
+                .setMessage("Velo lưu lịch sử, dấu trang và lối tắt vào một tệp trong Google Drive của bạn để "
+                        + "mang sang máy khác.\n\n• Máy đầu tiên: chọn \"Tạo tệp mới\".\n"
+                        + "• Máy mới: chọn \"Dùng tệp có sẵn\" rồi chọn velo-google-sync.json.")
+                .setPositiveButton("Tạo tệp mới", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        launchBindNewGoogleDriveFile();
+                    }
+                })
+                .setNeutralButton("Dùng tệp có sẵn", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        launchRestoreAndBindExistingDriveFile();
+                    }
+                })
+                .setNegativeButton("Để sau", null)
+                .show();
+    }
+
     private void finalizeIfAuthenticatedOrClose() {
         CookieManager.getInstance().flush();
         if (VeloGoogleSyncManager.hasGoogleAuthCookies(VeloGoogleSyncManager.readGoogleCookieHeader())) {
             VeloGoogleSyncManager.markFreshGoogleSignIn(this, VeloGoogleSyncManager.getAccountEmail(this));
+            VeloGoogleSyncManager.refreshAccountEmailAsync(this, null, true, new VeloGoogleSyncManager.EmailCallback() {
+                @Override
+                public void onEmail(String email) {
+                    if (!isFinishing()) {
+                        rebuildDashboardCards();
+                    }
+                }
+            });
             VeloGoogleSyncManager.syncCloudDriveAsync(this, storage);
         }
         closeEmbeddedSignIn();

@@ -151,7 +151,7 @@ def main():
     print("[1/5] Generating unified launcher icons & running all 9 TDD unit test suites...", flush=True)
     run([sys.executable, "-B", "scripts/generate_launcher_icons.py"])
 
-    app_sources = sorted(glob.glob("app/src/com/velo/browser/*.java"))
+    app_sources = sorted(glob.glob("app/src/**/*.java", recursive=True))
     test_sources = sorted(glob.glob("app/test/com/velo/browser/*Test.java"))
     assert len(test_sources) >= 9, f"Expected >= 9 unit test suites, found {len(test_sources)}"
 
@@ -225,7 +225,7 @@ def main():
         + app_sources
         + r_sources
     )
-    compiled_classes = sorted(glob.glob(os.path.join(and_cls, "com", "velo", "browser", "*.class")))
+    compiled_classes = sorted(glob.glob(os.path.join(and_cls, "**", "*.class"), recursive=True))
     run([d8, "--lib", android_jar, "--min-api", "24", "--output", dex_dir] + compiled_classes)
 
     print("[4/5] Packaging classes.dex into APK...", flush=True)

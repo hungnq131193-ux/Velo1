@@ -72,7 +72,7 @@ public final class NewTabPageView extends ScrollView {
         container.removeAllViews();
 
         int sidePad = VeloTheme.dp(ctx, 20);
-        container.setPadding(sidePad, VeloTheme.dp(ctx, 36), sidePad, VeloTheme.dp(ctx, 24));
+        container.setPadding(sidePad, VeloTheme.dp(ctx, 16), sidePad, VeloTheme.dp(ctx, 20));
 
         if (incognito) {
             buildIncognitoBody(ctx, dark);
@@ -82,29 +82,41 @@ public final class NewTabPageView extends ScrollView {
     }
 
     private void buildNormalBody(final Context ctx, boolean dark) {
+        // Top row: account chip (right)
         LinearLayout topAccountRow = new LinearLayout(ctx);
         topAccountRow.setOrientation(LinearLayout.HORIZONTAL);
         topAccountRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         boolean gSigned = VeloGoogleSyncManager.isGoogleSignedIn(ctx);
         String gEmail = VeloGoogleSyncManager.getAccountEmail(ctx);
         String chipLabel = gSigned
-                ? (!TextUtils.isEmpty(gEmail) ? gEmail : "Đã đồng bộ Google")
+                ? (!TextUtils.isEmpty(gEmail) ? gEmail : "Đã đăng nhập Google")
                 : "Đăng nhập Google";
-        if (chipLabel.length() > 22) {
-            chipLabel = chipLabel.substring(0, 21) + "...";
+        if (chipLabel.length() > 24) {
+            chipLabel = chipLabel.substring(0, 23) + "…";
         }
         LinearLayout gChip = new LinearLayout(ctx);
         gChip.setTag("ntp_google_sync_btn");
         gChip.setOrientation(LinearLayout.HORIZONTAL);
         gChip.setGravity(Gravity.CENTER_VERTICAL);
-        gChip.setPadding(VeloTheme.dp(ctx, 10), VeloTheme.dp(ctx, 6),
-                VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 6));
+        gChip.setPadding(VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4),
+                VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 4));
         gChip.setBackground(VeloTheme.ripple(ctx, VeloTheme.surface(ctx, false), 18f, dark));
-        ImageView gIc = new ImageView(ctx);
-        gIc.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.USER, 16, VeloTheme.accent(ctx, false)));
-        gChip.addView(gIc, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 16)));
-        TextView gTv = VeloTheme.text(ctx, chipLabel, 12f, VeloTheme.textPrimary(ctx, false), true);
-        gTv.setPadding(VeloTheme.dp(ctx, 6), 0, 0, 0);
+        TextView avatar = VeloTheme.text(ctx,
+                gSigned && !TextUtils.isEmpty(gEmail) ? monogram(gEmail, "") : "",
+                12f, 0xFFFFFFFF, true);
+        avatar.setGravity(Gravity.CENTER);
+        if (gSigned && !TextUtils.isEmpty(gEmail)) {
+            avatar.setBackground(VeloTheme.gradient(0xFF3557E8, 0xFF7B5CF0, VeloTheme.dp(ctx, 13)));
+        } else {
+            avatar.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                    VeloTheme.rounded(ctx, VeloTheme.accentSoft(ctx, false), 13f, 0, 0),
+                    VeloIcons.stroke(ctx, VeloIcons.USER, 16, VeloTheme.accent(ctx, false))}));
+            ((android.graphics.drawable.LayerDrawable) avatar.getBackground()).setLayerInset(1,
+                    VeloTheme.dp(ctx, 5), VeloTheme.dp(ctx, 5), VeloTheme.dp(ctx, 5), VeloTheme.dp(ctx, 5));
+        }
+        gChip.addView(avatar, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 26), VeloTheme.dp(ctx, 26)));
+        TextView gTv = VeloTheme.text(ctx, chipLabel, 12.5f, VeloTheme.textPrimary(ctx, false), true);
+        gTv.setPadding(VeloTheme.dp(ctx, 8), 0, 0, 0);
         gChip.addView(gTv);
         gChip.setOnClickListener(new OnClickListener() {
             @Override
@@ -116,28 +128,41 @@ public final class NewTabPageView extends ScrollView {
         container.addView(topAccountRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        TextView brand = VeloTheme.text(ctx, "Velo", 32f, VeloTheme.textPrimary(ctx, false), true);
+        // Brand: gradient logo mark + wordmark
+        LinearLayout brandRow = new LinearLayout(ctx);
+        brandRow.setOrientation(LinearLayout.HORIZONTAL);
+        brandRow.setGravity(Gravity.CENTER);
+        TextView mark = VeloTheme.text(ctx, "V", 36f, 0xFFFFFFFF, true);
+        mark.setGravity(Gravity.CENTER);
+        mark.setBackground(VeloTheme.gradient(0xFF3557E8, 0xFF7B5CF0, VeloTheme.dp(ctx, 20)));
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            mark.setElevation(VeloTheme.dp(ctx, 6));
+        }
+        brandRow.addView(mark, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 66), VeloTheme.dp(ctx, 66)));
+        TextView brand = VeloTheme.text(ctx, "Velo", 46f, VeloTheme.textPrimary(ctx, false), true);
         brand.setLetterSpacing(-0.02f);
-        brand.setGravity(Gravity.CENTER);
+        brand.setPadding(VeloTheme.dp(ctx, 16), 0, 0, 0);
+        brandRow.addView(brand);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = VeloTheme.dp(ctx, 10);
-        blp.bottomMargin = VeloTheme.dp(ctx, 24);
-        container.addView(brand, blp);
+        blp.topMargin = VeloTheme.dp(ctx, 30);
+        blp.bottomMargin = VeloTheme.dp(ctx, 30);
+        container.addView(brandRow, blp);
 
         container.addView(buildSearchCapsule(ctx, dark));
 
-        // 4x2 Circular Shortcuts Grid
+        // Shortcuts card: 4x2 squircle tiles
         List<BrowserStorage.ShortcutItem> items = storage != null
                 ? storage.loadShortcuts() : new ArrayList<BrowserStorage.ShortcutItem>();
         LinearLayout gridWrap = new LinearLayout(ctx);
         gridWrap.setOrientation(LinearLayout.VERTICAL);
+        gridWrap.setPadding(VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 14));
+        gridWrap.setBackground(VeloTheme.rounded(ctx, VeloTheme.surface(ctx, false), 24f, 0, 0));
         LinearLayout.LayoutParams gwlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        gwlp.topMargin = VeloTheme.dp(ctx, 28);
+        gwlp.topMargin = VeloTheme.dp(ctx, 22);
 
         int maxShortcuts = Math.min(7, items.size());
-        int totalCells = maxShortcuts + 1; // +1 for "Thêm" button
         LinearLayout currentRow = null;
         for (int i = 0; i < 8; i++) {
             if (i % 4 == 0) {
@@ -146,7 +171,7 @@ public final class NewTabPageView extends ScrollView {
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 if (i > 0) {
-                    rlp.topMargin = VeloTheme.dp(ctx, 18);
+                    rlp.topMargin = VeloTheme.dp(ctx, 12);
                 }
                 gridWrap.addView(currentRow, rlp);
             }
@@ -165,60 +190,80 @@ public final class NewTabPageView extends ScrollView {
         View spacer = new View(ctx);
         container.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
 
-        // Subtle single-line privacy status pill at bottom
+        // Privacy status: two compact cards
         LinearLayout statusRow = new LinearLayout(ctx);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
-        statusRow.setGravity(Gravity.CENTER);
-        statusRow.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 8),
-                VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 8));
-        statusRow.setBackground(VeloTheme.rounded(ctx, VeloTheme.surface(ctx, false),
-                20f, 1, VeloTheme.divider(ctx, false)));
-
-        ImageView shieldIc = new ImageView(ctx);
-        shieldIc.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.SHIELD, 15, VeloTheme.accent(ctx, false)));
-        statusRow.addView(shieldIc, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 15), VeloTheme.dp(ctx, 15)));
-
         long blocked = ShieldsEngine.getTotalBlockedCount();
-        TextView shieldTv = VeloTheme.text(ctx, "Đã chặn " + blocked, 12f,
-                VeloTheme.textSecondary(ctx, false), true);
-        shieldTv.setPadding(VeloTheme.dp(ctx, 6), 0, VeloTheme.dp(ctx, 10), 0);
-        shieldTv.setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (listener != null) listener.onOpenShields();
-            }
-        });
-        statusRow.addView(shieldTv);
-
-        View dot = new View(ctx);
-        dot.setBackground(VeloTheme.rounded(ctx, VeloTheme.divider(ctx, false), 4f, 0, 0));
-        statusRow.addView(dot, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4)));
-
+        View shieldCard = statusCard(ctx, dark, VeloIcons.SHIELD, formatCount(blocked), "Đã chặn",
+                new OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (listener != null) listener.onOpenShields();
+                    }
+                });
+        shieldCard.setTag("ntp_shields_card");
+        statusRow.addView(shieldCard, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        View gap = new View(ctx);
+        statusRow.addView(gap, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 10), 1));
         String dns = VeloDnsVpnService.getSecureDnsSubtitle(ctx);
-        if (dns.length() > 18) {
-            dns = dns.substring(0, 17) + "...";
+        if (dns.length() > 16) {
+            dns = dns.substring(0, 15) + "…";
         }
-        TextView dnsTv = VeloTheme.text(ctx, "DNS: " + dns, 12f,
-                VeloTheme.textSecondary(ctx, false), false);
-        dnsTv.setPadding(VeloTheme.dp(ctx, 10), 0, 0, 0);
-        dnsTv.setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (listener != null) listener.onOpenDns();
-            }
-        });
-        statusRow.addView(dnsTv);
+        statusRow.addView(statusCard(ctx, dark, VeloIcons.DNS, dns, "DNS bảo mật",
+                new OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (listener != null) listener.onOpenDns();
+                    }
+                }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = VeloTheme.dp(ctx, 28);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = VeloTheme.dp(ctx, 22);
         container.addView(statusRow, slp);
+    }
+
+    private static String formatCount(long n) {
+        if (n >= 1000000L) {
+            return String.format(Locale.ROOT, "%.1fM", n / 1000000f);
+        }
+        if (n >= 10000L) {
+            return String.format(Locale.ROOT, "%.1fK", n / 1000f);
+        }
+        return String.valueOf(n);
+    }
+
+    private View statusCard(Context ctx, boolean dark, String icon, String value, String label, OnClickListener click) {
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 10), VeloTheme.dp(ctx, 12));
+        card.setBackground(VeloTheme.ripple(ctx, VeloTheme.surface(ctx, false), 18f, dark));
+        ImageView ic = new ImageView(ctx);
+        ic.setImageDrawable(VeloIcons.chipLayer(ctx, icon, 34, 8,
+                VeloTheme.accent(ctx, false), VeloTheme.accentSoft(ctx, false)));
+        card.addView(ic, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 34), VeloTheme.dp(ctx, 34)));
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(VeloTheme.dp(ctx, 10), 0, 0, 0);
+        TextView v = VeloTheme.text(ctx, value, 14.5f, VeloTheme.textPrimary(ctx, false), true);
+        v.setSingleLine(true);
+        v.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(v);
+        TextView l = VeloTheme.text(ctx, label, 11.5f, VeloTheme.textSecondary(ctx, false), false);
+        l.setSingleLine(true);
+        l.setEllipsize(TextUtils.TruncateAt.END);
+        l.setPadding(0, VeloTheme.dp(ctx, 3), 0, 0);
+        col.addView(l);
+        card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.setOnClickListener(click);
+        return card;
     }
 
     private void buildIncognitoBody(Context ctx, boolean dark) {
         ImageView hat = new ImageView(ctx);
         hat.setImageDrawable(VeloIcons.chipLayer(ctx, VeloIcons.INCOGNITO, 64, 14,
-                VeloTheme.DARK_TEXT, VeloTheme.INCOGNITO_TOOLBAR));
+                VeloTheme.DARK_TEXT, VeloTheme.INCOGNITO_OMNIBOX));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
                 VeloTheme.dp(ctx, 64), VeloTheme.dp(ctx, 64));
         hlp.topMargin = VeloTheme.dp(ctx, 24);
@@ -246,11 +291,16 @@ public final class NewTabPageView extends ScrollView {
         LinearLayout pill = new LinearLayout(ctx);
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER_VERTICAL);
-        int h = VeloTheme.dp(ctx, 52);
+        int h = VeloTheme.dp(ctx, 54);
         pill.setMinimumHeight(h);
         pill.setPadding(VeloTheme.dp(ctx, 16), 0, VeloTheme.dp(ctx, 8), 0);
-        int bgColor = incognito ? VeloTheme.INCOGNITO_TOOLBAR : VeloTheme.omniboxBg(ctx, false);
-        pill.setBackground(VeloTheme.ripple(ctx, bgColor, 26f, dark));
+        int bgColor = incognito ? VeloTheme.INCOGNITO_OMNIBOX
+                : (dark ? VeloTheme.omniboxBg(ctx, false) : VeloTheme.surfaceElevated(ctx, false));
+        pill.setBackground(VeloTheme.ripple(ctx, bgColor, 27f, dark));
+        if (android.os.Build.VERSION.SDK_INT >= 21 && !dark && !incognito) {
+            pill.setElevation(VeloTheme.dp(ctx, 3));
+            pill.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+        }
         pill.setContentDescription("Tìm kiếm hoặc nhập địa chỉ web");
 
         ImageView searchIc = new ImageView(ctx);
@@ -267,7 +317,7 @@ public final class NewTabPageView extends ScrollView {
 
         ImageView mic = new ImageView(ctx);
         mic.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.MIC, 20,
-                VeloTheme.textPrimary(ctx, incognito)));
+                VeloTheme.accent(ctx, incognito)));
         int mp = VeloTheme.dp(ctx, 10);
         mic.setPadding(mp, mp, mp, mp);
         mic.setContentDescription("Tìm bằng giọng nói");
@@ -297,15 +347,15 @@ public final class NewTabPageView extends ScrollView {
         col.setPadding(VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4),
                 VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4));
 
-        int circleBg = VeloTheme.omniboxBg(ctx, false);
         int fg = dark
                 ? TILE_ACCENTS_DARK[index % TILE_ACCENTS_DARK.length]
                 : TILE_ACCENTS_LIGHT[index % TILE_ACCENTS_LIGHT.length];
+        int circleBg = blend(VeloTheme.surfaceElevated(ctx, false), fg, dark ? 0.22f : 0.12f);
 
-        TextView badge = VeloTheme.text(ctx, monogram(item.title, item.url), 18f, fg, true);
+        TextView badge = VeloTheme.text(ctx, monogram(item.title, item.url), 19f, fg, true);
         badge.setGravity(Gravity.CENTER);
-        badge.setBackground(VeloTheme.ripple(ctx, circleBg, 24f, dark));
-        int sz = VeloTheme.dp(ctx, 48);
+        badge.setBackground(VeloTheme.ripple(ctx, circleBg, 17f, dark));
+        int sz = VeloTheme.dp(ctx, 52);
         col.addView(badge, new LinearLayout.LayoutParams(sz, sz));
 
         String lblText = item.title.isEmpty() ? UrlClassifier.formatDisplayHost(item.url) : item.title;
@@ -348,9 +398,9 @@ public final class NewTabPageView extends ScrollView {
         plus.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.PLUS, 20, VeloTheme.textSecondary(ctx, false)));
         int p = VeloTheme.dp(ctx, 14);
         plus.setPadding(p, p, p, p);
-        plus.setBackground(VeloTheme.ripple(ctx, VeloTheme.omniboxBg(ctx, false), 24f, dark));
+        plus.setBackground(VeloTheme.ripple(ctx, VeloTheme.surfaceElevated(ctx, false), 17f, dark));
         plus.setContentDescription("Thêm lối tắt");
-        int sz = VeloTheme.dp(ctx, 48);
+        int sz = VeloTheme.dp(ctx, 52);
         col.addView(plus, new LinearLayout.LayoutParams(sz, sz));
 
         TextView lbl = VeloTheme.text(ctx, "Thêm lối tắt", 12f, VeloTheme.textSecondary(ctx, false), false);
@@ -429,6 +479,13 @@ public final class NewTabPageView extends ScrollView {
             });
         }
         b.show();
+    }
+
+    private static int blend(int base, int over, float a) {
+        int r = Math.round(((base >> 16) & 0xFF) * (1 - a) + ((over >> 16) & 0xFF) * a);
+        int g = Math.round(((base >> 8) & 0xFF) * (1 - a) + ((over >> 8) & 0xFF) * a);
+        int b = Math.round((base & 0xFF) * (1 - a) + (over & 0xFF) * a);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
     private static String monogram(String title, String url) {

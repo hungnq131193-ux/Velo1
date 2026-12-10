@@ -150,6 +150,39 @@ public final class VeloConfig {
         prefs(ctx).edit().putBoolean(KEY_TOOLBAR_BOTTOM, bottom).apply();
     }
 
+    private static final String KEY_WEB_DARK_FORCE = "web_dark_force_v109";
+    private static final String KEY_YT_APP_MODE = "youtube_app_mode";
+    private static final String KEY_TRANSLATE_TARGET = "translate_target_lang";
+
+    /** Force-darken pages that have no dark theme of their own (off: pages keep their own colours). */
+    public static boolean isWebDarkForced(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_WEB_DARK_FORCE, false);
+    }
+
+    public static void setWebDarkForced(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_WEB_DARK_FORCE, on).apply();
+    }
+
+    /** YouTube opens full-screen like an app (browser bars hidden, floating Velo button). */
+    public static boolean isYoutubeAppMode(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_YT_APP_MODE, true);
+    }
+
+    public static void setYoutubeAppMode(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_YT_APP_MODE, on).apply();
+    }
+
+    public static String getTranslateTarget(Context ctx) {
+        String v = prefs(ctx).getString(KEY_TRANSLATE_TARGET, "vi");
+        return VeloTranslator.isSupportedTarget(v) ? v : "vi";
+    }
+
+    public static void setTranslateTarget(Context ctx, String lang) {
+        if (VeloTranslator.isSupportedTarget(lang)) {
+            prefs(ctx).edit().putString(KEY_TRANSLATE_TARGET, lang).apply();
+        }
+    }
+
     public static int getToolbarPositionIndex(Context ctx) {
         return isBottomToolbar(ctx) ? 1 : 0;
     }

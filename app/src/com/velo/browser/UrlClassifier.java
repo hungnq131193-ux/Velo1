@@ -331,10 +331,23 @@ public final class UrlClassifier {
         if (rawWebViewUa == null || rawWebViewUa.trim().isEmpty()) {
             return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36";
         }
-        return rawWebViewUa
-                .replace("; wv)", ")")
-                .replace("; wv;", ";")
-                .replace("Version/4.0 ", "");
+        // Same reduced UA a normal mobile browser sends: "Linux; Android 10; K" + major version only.
+        // The device/"Build/" tokens and "; wv" are WebView fingerprints that make Google refuse sign-in
+        // ("This browser or app may not be secure").
+        String major = chromeMajor(rawWebViewUa);
+        return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/"
+                + major + ".0.0.0 Mobile Safari/537.36";
+    }
+
+    /** Major engine version from a UA string ("Chrome/131.0..." -> "131"); "134" when absent. */
+    public static String chromeMajor(String ua) {
+        if (ua != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/(\\d+)").matcher(ua);
+            if (m.find()) {
+                return m.group(1);
+            }
+        }
+        return "134";
     }
 
     public static String extractIntentFallbackUrl(String intentUri) {

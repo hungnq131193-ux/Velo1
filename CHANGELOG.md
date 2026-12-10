@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.0.9 (2026-12-10)
+
+- **Giao diện mới, hiện đại và dễ nhìn hơn:**
+  - Bảng màu mới (nền trung tính, điểm nhấn xanh chàm), chế độ tối sâu hơn, chế độ ẩn danh tông tím than.
+  - Thanh địa chỉ cao hơn, bo tròn mềm, có nút Tải lại/Dừng ngay trong ô địa chỉ; thanh tiến trình chuyển màu; đường kẻ phân cách mảnh.
+  - Trang tab mới: biểu tượng và chữ Velo lớn, rõ; ô tìm kiếm nổi, lối tắt dạng ô vuông bo tròn có màu riêng, thẻ "quảng cáo đã chặn" và "DNS bảo mật", ảnh đại diện tài khoản Google.
+  - Menu ⋮ bo tròn lớn, nút nhanh dạng tròn, công tắc gạt thay ô đánh dấu. Trang Cài đặt có biểu tượng màu và công tắc cùng tông.
+- **Trang web hiển thị đúng sáng/tối, dễ đọc:** mặc định trang giữ màu gốc của nó (chỉ trang có sẵn giao diện tối mới chuyển tối theo Velo), không còn tự "ép tối" làm chữ khó đọc. Giao diện Sáng/Tối chọn trong Velo được áp dụng cho cả trang web. Ai muốn tối mọi trang thì bật "Làm tối trang web" trong menu hoặc Cài đặt (trang vốn đã tối thì không bị đảo màu).
+- **YouTube như ứng dụng:** ẩn thanh địa chỉ để có thêm chỗ xem, thanh trạng thái theo màu YouTube (sáng/tối), ẩn lời mời "Mở ứng dụng", tắt vuốt-làm-mới để cuộn mượt; thanh dưới luôn hiện với Lùi, Tiến, Trang chủ, Tìm kiếm/nhập địa chỉ, Tab và Menu nên chuyển tab dễ dàng. Nhấn giữ biểu tượng Velo để mở thẳng YouTube. Có thể tắt trong Cài đặt.
+- **Dịch trang web:** menu ⋮ → "Dịch trang". Dịch ngay trong trang (giữ nguyên bố cục, liên kết và trạng thái đăng nhập), nội dung tải thêm khi cuộn cũng được dịch. Đoạn bị máy chủ dịch từ chối được tự thử lại (có máy chủ dự phòng) nên cả trang được dịch hết, kể cả chữ trong khung nhúng, ô nhập và nút bấm; thanh dịch cho đổi ngôn ngữ (12 ngôn ngữ) hoặc xem "Bản gốc". Các trang mở tiếp trong tab vẫn được dịch cho tới khi chọn Bản gốc.
+- **Cải thiện đăng nhập Google:** trình duyệt tự giới thiệu như một trình duyệt di động chuẩn (không gửi tên ứng dụng trong yêu cầu, thông tin trình duyệt nhất quán) để giảm khả năng Google chặn đăng nhập; nhận đúng email tài khoản trực tiếp từ Google (kể cả khi đăng nhập Gmail/YouTube trong tab thường); không còn báo "đã đăng nhập" khi phiên đã hết hạn. Đăng nhập xong Velo gợi ý bật đồng bộ Google Drive (tạo tệp mới hoặc dùng tệp có sẵn từ máy cũ).
+- Sửa ô nhập địa chỉ bị tụt xuống sau khi vào/ra YouTube.
+- Sửa ô địa chỉ vẫn hiện tên trang cũ sau khi bấm Trang chủ lúc trang đang tải.
+
 ## v1.0.8 (2026-12-10)
 
 Bản sửa lỗi & tối ưu cho 1.0.7:

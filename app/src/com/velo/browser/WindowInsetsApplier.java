@@ -19,6 +19,26 @@ public final class WindowInsetsApplier {
     private static final int R_TAG_INSET_LAST_Y = 0x7f5e0002;
     private static final int R_TAG_INSET_LAST_INSETS = 0x7f5e0003;
     private static final int R_TAG_INSET_LISTENER = 0x7f5e0004;
+    private static final int R_TAG_BASE_PADDING = 0x7f5e0005;
+
+    private static int[] currentPadding(View v) {
+        return v == null ? new int[4]
+                : new int[]{v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), v.getPaddingBottom()};
+    }
+
+    /** The view's own padding before any inset was added (remembered on first use). */
+    static int[] basePadding(View v) {
+        if (v == null) {
+            return new int[4];
+        }
+        Object t = v.getTag(R_TAG_BASE_PADDING);
+        if (t instanceof int[]) {
+            return (int[]) t;
+        }
+        int[] p = {v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), v.getPaddingBottom()};
+        v.setTag(R_TAG_BASE_PADDING, p);
+        return p;
+    }
 
     private WindowInsetsApplier() {
     }
@@ -57,20 +77,15 @@ public final class WindowInsetsApplier {
         }
         final Context ctx = root.getContext();
         final int fallbackTop = getStatusBarFallbackPx(ctx);
-        final int hPadL = topHeader != null ? topHeader.getPaddingLeft() : 0;
-        final int hPadT = topHeader != null ? topHeader.getPaddingTop() : 0;
-        final int hPadR = topHeader != null ? topHeader.getPaddingRight() : 0;
-        final int hPadB = topHeader != null ? topHeader.getPaddingBottom() : 0;
-
-        final int bPadL = body != null ? body.getPaddingLeft() : 0;
-        final int bPadT = body != null ? body.getPaddingTop() : 0;
-        final int bPadR = body != null ? body.getPaddingRight() : 0;
-        final int bPadB = body != null ? body.getPaddingBottom() : 0;
-
-        final int nPadL = bottomBar != null ? bottomBar.getPaddingLeft() : 0;
-        final int nPadT = bottomBar != null ? bottomBar.getPaddingTop() : 0;
-        final int nPadR = bottomBar != null ? bottomBar.getPaddingRight() : 0;
-        final int nPadB = bottomBar != null ? bottomBar.getPaddingBottom() : 0;
+        // The caller resets the bars' padding before each call; overlay stacks are never reset, so
+        // their base padding is remembered once (otherwise each YouTube-mode switch adds the status
+        // bar height again and the address editor slides down).
+        final int[] hp = currentPadding(topHeader);
+        final int hPadL = hp[0], hPadT = hp[1], hPadR = hp[2], hPadB = hp[3];
+        final int[] bp = currentPadding(body);
+        final int bPadL = bp[0], bPadT = bp[1], bPadR = bp[2], bPadB = bp[3];
+        final int[] np = currentPadding(bottomBar);
+        final int nPadL = np[0], nPadT = np[1], nPadR = np[2], nPadB = np[3];
 
         final int overlayCount = extraOverlayStacks != null ? extraOverlayStacks.length : 0;
         final View[] ovHeaders = new View[overlayCount];
@@ -83,14 +98,10 @@ public final class WindowInsetsApplier {
                 View ob = vg.getChildAt(vg.getChildCount() - 1);
                 ovHeaders[i] = oh;
                 ovBodies[i] = ob;
-                ovBasePad[i][0] = oh.getPaddingLeft();
-                ovBasePad[i][1] = oh.getPaddingTop();
-                ovBasePad[i][2] = oh.getPaddingRight();
-                ovBasePad[i][3] = oh.getPaddingBottom();
-                ovBasePad[i][4] = ob.getPaddingLeft();
-                ovBasePad[i][5] = ob.getPaddingTop();
-                ovBasePad[i][6] = ob.getPaddingRight();
-                ovBasePad[i][7] = ob.getPaddingBottom();
+                int[] a = basePadding(oh);
+                int[] b = basePadding(ob);
+                System.arraycopy(a, 0, ovBasePad[i], 0, 4);
+                System.arraycopy(b, 0, ovBasePad[i], 4, 4);
             }
         }
 

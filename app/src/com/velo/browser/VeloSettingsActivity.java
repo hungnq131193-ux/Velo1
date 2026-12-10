@@ -181,6 +181,55 @@ public class VeloSettingsActivity extends Activity {
                     }
                 }));
 
+        body.addView(makeSwitchCard("Làm tối trang web",
+                "Tắt: trang giữ màu gốc của nó (dễ đọc nhất). Bật: tự làm tối cả các trang không có giao diện tối.",
+                VeloConfig.isWebDarkForced(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloConfig.setWebDarkForced(VeloSettingsActivity.this, checked);
+                    }
+                }));
+
+        body.addView(makeSwitchCard("YouTube như ứng dụng",
+                "Ẩn thanh địa chỉ khi xem YouTube, thanh trạng thái theo màu YouTube. Thanh dưới vẫn có Tìm kiếm, Tab và Menu.",
+                VeloConfig.isYoutubeAppMode(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloConfig.setYoutubeAppMode(VeloSettingsActivity.this, checked);
+                    }
+                }));
+
+        final String[] trLabels = VeloTranslator.TARGET_LABELS;
+        body.addView(makeActionCard(VeloIcons.TRANSLATE,
+                "Ngôn ngữ dịch trang",
+                VeloTranslator.labelFor(VeloConfig.getTranslateTarget(this)),
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(final View cardView) {
+                        int cur = 0;
+                        String code = VeloConfig.getTranslateTarget(VeloSettingsActivity.this);
+                        for (int i = 0; i < VeloTranslator.TARGET_CODES.length; i++) {
+                            if (VeloTranslator.TARGET_CODES[i].equals(code)) cur = i;
+                        }
+                        new AlertDialog.Builder(VeloSettingsActivity.this)
+                                .setTitle("Dịch trang sang")
+                                .setSingleChoiceItems(trLabels, cur, new DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(DialogInterface dlg, int which) {
+                                        VeloConfig.setTranslateTarget(VeloSettingsActivity.this,
+                                                VeloTranslator.TARGET_CODES[which]);
+                                        if (cardView.getTag() instanceof TextView) {
+                                            ((TextView) cardView.getTag()).setText(trLabels[which]);
+                                        }
+                                        dlg.dismiss();
+                                    }
+                                })
+                                .show();
+                    }
+                }));
+
         body.addView(makeActionCard(VeloIcons.MONITOR,
                 "Vị trí thanh công cụ",
                 VeloConfig.TOOLBAR_POSITION_LABELS[VeloConfig.getToolbarPositionIndex(this)],
@@ -310,8 +359,9 @@ public class VeloSettingsActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
 
         ImageView ic = new ImageView(this);
-        ic.setImageDrawable(VeloIcons.stroke(this, iconPath, 20, VeloTheme.textPrimary(this, incognito)));
-        card.addView(ic, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        ic.setImageDrawable(VeloIcons.chipLayer(this, iconPath, 36, 8,
+                VeloTheme.accent(this, incognito), VeloTheme.accentSoft(this, incognito)));
+        card.addView(ic, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -346,6 +396,12 @@ public class VeloSettingsActivity extends Activity {
 
         final Switch sw = new Switch(this);
         sw.setChecked(checked);
+        int acc = VeloTheme.accent(this, incognito);
+        int[][] st = {{android.R.attr.state_checked}, {}};
+        sw.setThumbTintList(new android.content.res.ColorStateList(st,
+                new int[]{acc, VeloTheme.isDark(this, incognito) ? 0xFFB9BDC7 : 0xFFFFFFFF}));
+        sw.setTrackTintList(new android.content.res.ColorStateList(st,
+                new int[]{(acc & 0x00FFFFFF) | 0x66000000, VeloTheme.isDark(this, incognito) ? 0xFF4A4D55 : 0xFFC9CDD6}));
         sw.setOnCheckedChangeListener(listener);
         card.addView(sw);
         card.setOnClickListener(new View.OnClickListener() {
@@ -362,8 +418,8 @@ public class VeloSettingsActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         int p = dp(16);
         card.setPadding(p, dp(14), p, dp(14));
-        card.setBackground(VeloTheme.rounded(this, VeloTheme.surface(this, incognito),
-                14f, 1, VeloTheme.divider(this, incognito)));
+        card.setBackground(VeloTheme.ripple(this, VeloTheme.surface(this, incognito), 18f,
+                VeloTheme.isDark(this, incognito)));
         return card;
     }
 

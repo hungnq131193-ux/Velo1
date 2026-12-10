@@ -74,6 +74,7 @@ public final class VeloIcons {
     public static final String ROTATE = VeloVideoGlyphs.ROTATE;
     public static final String EXTERNAL = VeloVideoGlyphs.EXTERNAL;
     public static final String EDIT = "M16.2 3.8l4 4L7.8 20.2H3.8v-4zM13.6 6.4l4 4";
+    public static final String TRANSLATE = "M3.8 5.6h9.4M8.5 3.6v2M11.4 5.6c-.9 3.6-3.4 6.4-6.6 8M6.6 8.6c1.2 2.2 3 3.9 5.2 4.8M12.6 20.4l3.8-9.2 3.8 9.2M14 17.2h4.8";
     public static final String USER = "M12 4.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2zM4.8 19.6c0-3.3 3.2-5.8 7.2-5.8s7.2 2.5 7.2 5.8";
 
     private VeloIcons() {
@@ -110,6 +111,7 @@ public final class VeloIcons {
         m.put("GLOBE", GLOBE);
         m.put("DOWNLOAD", DOWNLOAD);
         m.put("SHARE", SHARE);
+        m.put("TRANSLATE", TRANSLATE);
         m.put("STAR", STAR);
         m.put("CLOCK", CLOCK);
         m.put("MOON", MOON);

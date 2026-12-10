@@ -103,6 +103,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         Bitmap thumbnail;
         long lastUsedSeq;
         String earlyCosmeticUrl;
+        /** Target language while the page is shown translated (null = original). */
+        String translateTarget;
+        String translateSource;
+        VeloTranslator.Bridge translator;
+        /** YouTube page theme reported by the page (true = dark). */
+        boolean ytDark;
 
         BrowserTab(String id, String url, String title, boolean desktopMode) {
             this.id = id != null && !id.isEmpty() ? id : UUID.randomUUID().toString();
@@ -133,6 +139,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     private FrameLayout tabCounterBtn;
     private TextView tabCounterBox;
     private ImageView menuBtn;
+    private ImageView pillReloadBtn;
     private View toolbarBottomDivider;
     private ProgressBar loadProgressBar;
     private LinearLayout bottomNavToolbar;
@@ -142,6 +149,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     private boolean activityResumed = false;
 
     private LinearLayout findBar;
+    private LinearLayout translateBar;
+    private TextView translateBarText;
+    private FrameLayout ytStatusSpacer;
+    private ImageView ytSearchBtn;
+    private boolean ytModeApplied = false;
     private EditText findInput;
     private TextView findCountTv;
 
@@ -200,9 +212,34 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         return activeCustomVideoView != null;
     }
 
+    private int createdThemeMode = 0;
+
+    /**
+     * The in-app theme choice (Sáng/Tối) also becomes the activity's night mode, so web pages see the
+     * same prefers-color-scheme as the browser UI instead of the system setting.
+     */
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+        int mode = VeloConfig.getThemeMode(base);
+        if (mode == 1 || mode == 2) {
+            Configuration c = new Configuration();
+            c.fontScale = 0f;
+            int cur = base.getResources().getConfiguration().uiMode;
+            c.uiMode = (cur & ~Configuration.UI_MODE_NIGHT_MASK)
+                    | (mode == 2 ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
+            try {
+                applyOverrideConfiguration(c);
+            } catch (IllegalStateException e) {
+                VeloLog.w(TAG, "Theme override skipped", e);
+            }
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        createdThemeMode = VeloConfig.getThemeMode(this);
         lastUiNightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         VeloTheme.setThemeMode(VeloConfig.getThemeMode(this));
@@ -300,8 +337,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         omniboxPill.setTag("velo_omnibox_pill");
         omniboxPill.setOrientation(LinearLayout.HORIZONTAL);
         omniboxPill.setGravity(Gravity.CENTER_VERTICAL);
-        omniboxPill.setMinimumHeight(dp(40));
-        omniboxPill.setPadding(dp(4), 0, dp(6), 0);
+        omniboxPill.setMinimumHeight(dp(44));
+        omniboxPill.setPadding(dp(6), 0, dp(4), 0);
 
         siteInfoBtn = new ImageView(this);
         int sip = dp(7);
@@ -320,7 +357,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         });
         omniboxPill.addView(siteInfoBtn, new LinearLayout.LayoutParams(dp(32), dp(32)));
 
-        omniboxText = VeloTheme.text(this, "Tìm kiếm hoặc nhập địa chỉ web", 14.8f,
+        omniboxText = VeloTheme.text(this, "Tìm kiếm hoặc nhập địa chỉ web", 15f,
                 VeloTheme.textSecondary(this, inc), false);
         omniboxText.setTag("velo_omnibox_text");
         omniboxText.setSingleLine(true);
@@ -350,6 +387,32 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             }
         });
         omniboxPill.addView(videoChipBtn, new LinearLayout.LayoutParams(dp(30), dp(30)));
+
+        // Reload / stop inside the address pill (one tap, no menu trip)
+        pillReloadBtn = new ImageView(this);
+        pillReloadBtn.setTag("velo_pill_reload");
+        int prp = dp(8);
+        pillReloadBtn.setPadding(prp, prp, prp, prp);
+        pillReloadBtn.setContentDescription("Tải lại");
+        pillReloadBtn.setVisibility(View.GONE);
+        pillReloadBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                BrowserTab cur = activeTab();
+                if (cur == null || cur.webView == null || cur.isNtp()) {
+                    return;
+                }
+                if (cur.loading) {
+                    cur.webView.stopLoading();
+                    cur.loading = false;
+                    loadProgressBar.setVisibility(View.GONE);
+                    refreshToolbarForActiveTab();
+                } else {
+                    reloadCurrentTab();
+                }
+            }
+        });
+        omniboxPill.addView(pillReloadBtn, new LinearLayout.LayoutParams(dp(34), dp(34)));
         omniboxPill.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -357,7 +420,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             }
         });
 
-        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
         pillLp.leftMargin = dp(2);
         pillLp.rightMargin = dp(4);
         topToolbar.addView(omniboxPill, pillLp);
@@ -416,6 +479,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         // Find-in-page bar (hidden until requested)
         buildFindInPageBar();
         mainBarsColumn.addView(findBar);
+        buildTranslateBar();
+        ytStatusSpacer = new FrameLayout(this);
+        ytStatusSpacer.setTag("velo_yt_status_spacer");
 
         // Main Viewport with M3 Pull-to-Refresh (NTP or active tab's WebView)
         swipeRefreshLayout = new PullToRefreshLayout(this);
@@ -426,7 +492,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 return cur != null && !cur.isNtp() && cur.webView != null
                         && cur.webView.getVisibility() == View.VISIBLE
                         && activeCustomVideoView == null
-                        && !isInPipCompat() && !pipSessionFromFullscreen;
+                        && !isInPipCompat() && !pipSessionFromFullscreen
+                        && !ytModeApplied;
             }
 
             @Override
@@ -503,7 +570,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         bottomNavToolbar.setTag("velo_bottom_nav_toolbar");
         bottomNavToolbar.setOrientation(LinearLayout.HORIZONTAL);
         bottomNavToolbar.setGravity(Gravity.CENTER_VERTICAL);
-        bottomNavToolbar.setMinimumHeight(dp(50));
+        bottomNavToolbar.setMinimumHeight(dp(54));
         bottomNavToolbar.setPadding(dp(4), dp(2), dp(4), dp(2));
 
         navBackBtn = new ImageView(this);
@@ -566,6 +633,19 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         });
         rootStack.addView(fullscreenVideoContainer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // YouTube app mode: the address bar is hidden, so the bottom bar also offers search / address entry
+        ytSearchBtn = new ImageView(this);
+        ytSearchBtn.setTag("velo_yt_search_btn");
+        int ysp = dp(11);
+        ytSearchBtn.setPadding(ysp, ysp, ysp, ysp);
+        ytSearchBtn.setContentDescription("Tìm kiếm hoặc nhập địa chỉ");
+        ytSearchBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openOmniboxEditor();
+            }
+        });
 
         // Full-screen Tab Switcher Overlay
         tabSwitcherOverlay = new TabSwitcherView(this, inc, new TabSwitcherView.Listener() {
@@ -749,35 +829,43 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (bottomToolbarTopDivider != null) {
             bottomToolbarTopDivider.setBackgroundColor(VeloTheme.divider(this, inc));
         }
-        omniboxPill.setBackground(VeloTheme.ripple(this, VeloTheme.omniboxBg(this, inc), 20f, dark));
+        omniboxPill.setBackground(VeloTheme.ripple(this, VeloTheme.omniboxBg(this, inc), 22f, dark));
+        int hairline = (VeloTheme.divider(this, inc) & 0x00FFFFFF) | 0x99000000;
+        toolbarBottomDivider.setBackgroundColor(hairline);
+        if (bottomToolbarTopDivider != null) {
+            bottomToolbarTopDivider.setBackgroundColor(hairline);
+        }
+        siteInfoBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 16f, dark));
+        pillReloadBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 17f, dark));
 
         if (navBackBtn != null) {
-            navBackBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.BACK, 21, pri));
+            navBackBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.BACK, 22, pri));
             navBackBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 22f, dark));
         }
         if (navForwardBtn != null) {
-            navForwardBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.FORWARD, 21, pri));
+            navForwardBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.FORWARD, 22, pri));
             navForwardBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 22f, dark));
         }
-        homeBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.HOME, 21, pri));
+        homeBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.HOME, 22, pri));
         homeBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 22f, dark));
 
-        menuBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.MORE_VERT, 21, pri));
+        menuBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.MORE_VERT, 22, pri));
         menuBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 22f, dark));
 
         tabCounterBox.setTextColor(pri);
-        tabCounterBox.setBackground(VeloTheme.rounded(this, Color.TRANSPARENT, 5.5f,
-                Math.max(2, dp(1.8f)), pri));
+        tabCounterBox.setBackground(VeloTheme.rounded(this, Color.TRANSPARENT, 7f,
+                Math.max(2, dp(1.9f)), pri));
         tabCounterBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 22f, dark));
 
         videoChipBtn.setImageDrawable(VeloIcons.chipLayer(this, VeloIcons.VIDEO, 30, 6,
                 acc, VeloTheme.accentSoft(this, inc)));
 
-        if (loadProgressBar.getProgressDrawable() != null) {
-            loadProgressBar.getProgressDrawable().setColorFilter(acc, PorterDuff.Mode.SRC_IN);
-        }
+        loadProgressBar.setProgressDrawable(buildProgressDrawable(acc, dark));
 
         findBar.setBackgroundColor(VeloTheme.surface(this, inc));
+        styleTranslateBar();
+        ytSearchBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.SEARCH, 22, pri));
+        ytSearchBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 22f, dark));
         findInput.setTextColor(pri);
         findInput.setHintTextColor(sec);
 
@@ -796,15 +884,53 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         refreshToolbarForActiveTab();
     }
 
+    /** Rounded accent gradient progress line on a transparent track. */
+    private android.graphics.drawable.Drawable buildProgressDrawable(int accent, boolean dark) {
+        android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{(accent & 0x00FFFFFF) | 0x66000000, accent, dark ? 0xFFB79CFF : 0xFF7B5CF0});
+        fill.setCornerRadius(dp(2));
+        android.graphics.drawable.ClipDrawable clip = new android.graphics.drawable.ClipDrawable(
+                fill, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        android.graphics.drawable.ColorDrawable track = new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT);
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{track, clip});
+        ld.setId(0, android.R.id.background);
+        ld.setId(1, android.R.id.progress);
+        return ld;
+    }
+
     public static String[] computeBarsChildOrder(boolean bottomToolbar) {
+        return computeBarsChildOrder(bottomToolbar, false);
+    }
+
+    public static String[] computeBarsChildOrder(boolean bottomToolbar, boolean youtubeAppMode) {
+        if (youtubeAppMode) {
+            // YouTube looks like its own app: only a status-bar spacer above the page.
+            return new String[]{"status_spacer", "progress", "find", "translate", "viewport",
+                    "bottom_divider", "bottom_toolbar"};
+        }
         if (bottomToolbar) {
             // Address bar ALWAYS stays at the top of the screen; ergonomic navigation bar sits at the bottom!
             return new String[]{
-                    "address_bar", "divider", "progress", "find",
+                    "address_bar", "divider", "progress", "find", "translate",
                     "viewport", "bottom_divider", "bottom_toolbar"
             };
         }
-        return new String[]{"address_bar", "divider", "progress", "find", "viewport"};
+        return new String[]{"address_bar", "divider", "progress", "find", "translate", "viewport"};
+    }
+
+    /** YouTube "app mode" applies to the mobile YouTube site in the active, non-desktop tab. */
+    public static boolean isYoutubeAppHost(String url) {
+        String host = UrlClassifier.extractHost(url);
+        return "m.youtube.com".equals(host) || "youtube.com".equals(host) || "www.youtube.com".equals(host)
+                || "music.youtube.com".equals(host);
+    }
+
+    private boolean computeYoutubeMode() {
+        BrowserTab cur = activeTab();
+        return cur != null && !cur.isNtp() && !cur.desktopMode
+                && VeloConfig.isYoutubeAppMode(this) && isYoutubeAppHost(cur.url);
     }
 
     private static void detachFromParent(View v) {
@@ -825,11 +951,13 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             return;
         }
         boolean bottom = VeloConfig.isBottomToolbar(this);
-        int target = bottom ? 1 : 0;
+        boolean yt = computeYoutubeMode();
+        int target = (bottom ? 1 : 0) | (yt ? 2 : 0);
         if (appliedToolbarBottomState == target) {
             return;
         }
         appliedToolbarBottomState = target;
+        ytModeApplied = yt;
 
         detachFromParent(homeBtn);
         detachFromParent(omniboxPill);
@@ -837,12 +965,21 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         detachFromParent(menuBtn);
         detachFromParent(navBackBtn);
         detachFromParent(navForwardBtn);
+        detachFromParent(ytSearchBtn);
         topToolbar.removeAllViews();
         bottomNavToolbar.removeAllViews();
 
-        if (bottom) {
+        if (yt) {
+            // YouTube app mode: no address bar; every browser action stays one tap away at the bottom.
+            LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            View[] order = {navBackBtn, navForwardBtn, homeBtn, ytSearchBtn, tabCounterBtn, menuBtn};
+            for (View b : order) {
+                bottomNavToolbar.addView(wrapBottomSlot(b, dp(44), dp(44)), new LinearLayout.LayoutParams(slotLp));
+            }
+        } else if (bottom) {
             // Top bar: clean full-width URL / search address pill ONLY
-            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
             pillLp.leftMargin = dp(8);
             pillLp.rightMargin = dp(8);
             topToolbar.addView(omniboxPill, pillLp);
@@ -863,7 +1000,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         } else {
             // Classic unified top toolbar: Home | Address Pill | Tabs | Menu
             topToolbar.addView(homeBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
-            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
             pillLp.leftMargin = dp(2);
             pillLp.rightMargin = dp(4);
             topToolbar.addView(omniboxPill, pillLp);
@@ -872,9 +1009,17 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
 
         mainBarsColumn.removeAllViews();
-        String[] order = computeBarsChildOrder(bottom);
+        detachFromParent(ytStatusSpacer);
+        detachFromParent(translateBar);
+        String[] order = computeBarsChildOrder(bottom, yt);
         for (String slot : order) {
-            if ("address_bar".equals(slot)) {
+            if ("status_spacer".equals(slot)) {
+                mainBarsColumn.addView(ytStatusSpacer, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            } else if ("translate".equals(slot)) {
+                mainBarsColumn.addView(translateBar, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            } else if ("address_bar".equals(slot)) {
                 mainBarsColumn.addView(topToolbar, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             } else if ("divider".equals(slot)) {
@@ -897,11 +1042,18 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             }
         }
-        topToolbar.setPadding(dp(4), dp(6), dp(4), dp(6));
-        bottomNavToolbar.setPadding(dp(4), dp(3), dp(4), dp(3));
+        topToolbar.setPadding(bottom ? dp(6) : dp(4), dp(6), bottom ? dp(6) : dp(4), dp(7));
+        bottomNavToolbar.setPadding(dp(6), dp(4), dp(6), dp(4));
         viewportContainer.setPadding(0, 0, 0, 0);
-        WindowInsetsApplier.applySplitBrowserBarsInsets(rootStack, topToolbar, viewportContainer,
-                bottom ? bottomNavToolbar : null, tabSwitcherOverlay, omniboxOverlay);
+        ytStatusSpacer.setPadding(0, 0, 0, 0);
+        WindowInsetsApplier.applySplitBrowserBarsInsets(rootStack, yt ? ytStatusSpacer : topToolbar, viewportContainer,
+                (bottom || yt) ? bottomNavToolbar : null, tabSwitcherOverlay, omniboxOverlay);
+        if (bottomNavToolbar != null) {
+            bottomNavToolbar.setVisibility((bottom || yt) ? View.VISIBLE : View.GONE);
+        }
+        if (bottomToolbarTopDivider != null) {
+            bottomToolbarTopDivider.setVisibility((bottom || yt) ? View.VISIBLE : View.GONE);
+        }
         updateSystemBars();
         refreshToolbarForActiveTab();
     }
@@ -914,6 +1066,25 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         int barColor = VeloTheme.toolbarBg(this, inc);
         int pageBg = VeloTheme.bg(this, inc);
+        if (ytModeApplied) {
+            BrowserTab yc = activeTab();
+            boolean ytDark = yc != null && yc.ytDark;
+            int ytColor = ytDark ? 0xFF0F0F0F : 0xFFFFFFFF;
+            if (ytStatusSpacer != null) {
+                ytStatusSpacer.setBackgroundColor(ytColor);
+            }
+            w.setStatusBarColor(ytColor);
+            w.setNavigationBarColor(barColor);
+            int flags = View.SYSTEM_UI_FLAG_VISIBLE;
+            if (!ytDark && Build.VERSION.SDK_INT >= 23) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            }
+            if (!dark && Build.VERSION.SDK_INT >= 26) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            w.getDecorView().setSystemUiVisibility(flags);
+            return;
+        }
         // Top address bar is always at the top, so status bar always matches barColor!
         w.setStatusBarColor(barColor);
         w.setNavigationBarColor(bottomBar ? barColor : pageBg);
@@ -1201,9 +1372,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         boolean bookmarked = cur != null && !cur.isNtp() && storage.isBookmarked(cur.url);
         boolean loading = cur != null && cur.loading;
         boolean desktop = cur != null && cur.desktopMode;
+        boolean translated = cur != null && cur.translateTarget != null;
+        boolean onPage = cur != null && !cur.isNtp() && cur.webView != null;
 
         OverflowMenu.show(this, menuBtn, isIncognitoMode(),
                 canFwd, bookmarked, loading, desktop, ShieldsEngine.getTotalBlockedCount(),
+                translated, VeloConfig.isWebDarkForced(this), onPage,
                 new OverflowMenu.Callback() {
                     @Override
                     public void onMenuAction(int actionId) {
@@ -1285,6 +1459,28 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             case OverflowMenu.ACTION_SECURE_DNS:
                 VeloSecureDnsActivity.launch(this);
                 break;
+            case OverflowMenu.ACTION_TRANSLATE:
+                if (cur != null && cur.translateTarget != null) {
+                    stopTranslation(cur);
+                } else if (cur != null) {
+                    startTranslation(cur, VeloConfig.getTranslateTarget(this));
+                }
+                break;
+            case OverflowMenu.ACTION_TOGGLE_WEB_DARK: {
+                boolean on = !VeloConfig.isWebDarkForced(this);
+                VeloConfig.setWebDarkForced(this, on);
+                for (BrowserTab t : tabs) {
+                    if (t.webView != null) {
+                        applyWebDarkSettings(t.webView);
+                        if (!t.isNtp()) {
+                            applyWebDarkCss(t.webView, t.url);
+                        }
+                    }
+                }
+                Toast.makeText(this, on ? "Đã bật làm tối trang web" : "Trang web hiển thị màu gốc",
+                        Toast.LENGTH_SHORT).show();
+                break;
+            }
             case OverflowMenu.ACTION_SETTINGS:
                 VeloSettingsActivity.launch(this, isIncognitoMode(),
                         cur != null && !cur.isNtp() ? cur.url : null);
@@ -1511,12 +1707,34 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             CookieManager.getInstance().setAcceptCookie(true);
             CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true);
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            s.setAlgorithmicDarkeningAllowed(VeloTheme.isDark(this, inc));
-        }
+        applyWebDarkSettings(wv);
         applyDesktopUserAgent(tab);
+        VeloWebViewCompat.addDocumentStartScript(wv, VeloGoogleSyncManager.buildUaDataShim(tab.defaultMobileUa),
+                new String[]{"https://accounts.google.com"});
 
         VeloVideoBridge.attachToWebView(wv, this);
+        tab.translator = VeloTranslator.attach(wv, new VeloTranslator.Listener() {
+            @Override
+            public void onSourceLanguage(WebView view, String lang) {
+                tab.translateSource = lang;
+                if (tab.translateTarget != null && VeloTranslator.sameLanguage(lang, tab.translateTarget)
+                        && tab == activeTab()) {
+                    Toast.makeText(VeloBrowserActivity.this, "Trang này đã ở "
+                            + VeloTranslator.labelFor(tab.translateTarget), Toast.LENGTH_SHORT).show();
+                }
+                if (tab == activeTab()) {
+                    updateTranslateBar();
+                }
+            }
+
+            @Override
+            public void onTranslateFailed(WebView view) {
+                if (tab == activeTab()) {
+                    Toast.makeText(VeloBrowserActivity.this,
+                            "Không dịch được trang. Kiểm tra kết nối mạng rồi thử lại.", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
         wv.addJavascriptInterface(new BlobDownloadBridge(), "__veloBlobDl");
 
         wv.setFindListener(new WebView.FindListener() {
@@ -1644,6 +1862,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     VeloVideoBridge.onMainFrameNavigation(view, url);
                 }
                 applyDesktopViewport(view, tab);
+                if (url != null && "accounts.google.com".equals(UrlClassifier.extractHost(url))) {
+                    view.evaluateJavascript(VeloGoogleSyncManager.buildUaDataShim(
+                            view.getSettings().getUserAgentString()), null);
+                }
+                tab.translateSource = null;
                 if (tab == activeTab()) {
                     loadProgressBar.setProgress(12);
                     loadProgressBar.setVisibility(View.VISIBLE);
@@ -1663,6 +1886,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             @Override
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
                 super.doUpdateVisitedHistory(view, url, isReload);
+                if (tab.isNtp()) {
+                    // Late callback from the page that was stopped when the user went Home.
+                    return;
+                }
                 if (!TextUtils.isEmpty(url) && !url.startsWith("about:") && !url.startsWith("data:")) {
                     tab.url = url;
                     injectShieldsAndMediaScripts(view, url);
@@ -1675,6 +1902,13 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             @Override
             public void onPageFinished(WebView view, String url) {
                 tab.loading = false;
+                if (tab.isNtp()) {
+                    if (tab == activeTab()) {
+                        loadProgressBar.setVisibility(View.GONE);
+                        refreshToolbarForActiveTab();
+                    }
+                    return;
+                }
                 if (!TextUtils.isEmpty(url) && !url.startsWith("about:") && !url.startsWith("data:")) {
                     if (url.startsWith("https://")) {
                         tab.pendingHttpUpgradeHost = null;
@@ -1778,7 +2012,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     tab.earlyCosmeticUrl = pu;
                     injectCosmeticCss(view, pu);
                 }
-                if (tab == activeTab()) {
+                if (tab == activeTab() && !tab.isNtp()) {
                     if (newProgress >= 100) {
                         loadProgressBar.setVisibility(View.GONE);
                         if (swipeRefreshLayout != null && swipeRefreshLayout.isRefreshing()) {
@@ -2051,6 +2285,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
         WebSettings s = tab.webView.getSettings();
         s.setUserAgentString(tab.desktopMode ? DESKTOP_UA : tab.defaultMobileUa);
+        VeloWebViewCompat.applyBrowserIdentity(tab.webView, tab.defaultMobileUa, tab.desktopMode);
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
         // Let the user zoom out to see the whole desktop page.
@@ -2145,11 +2380,262 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     }
 
     private void injectShieldsAndMediaScripts(WebView view, String url) {
+        injectPageExtras(view, url);
         injectCosmeticCss(view, url);
         String mediaJs = VeloVideoBridge.buildInjectedScriptForWebView(this, view);
         if (!TextUtils.isEmpty(mediaJs)) {
             view.evaluateJavascript(mediaJs, null);
         }
+    }
+
+    private BrowserTab tabForWebView(WebView view) {
+        for (BrowserTab t : tabs) {
+            if (t.webView == view) {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    /** Web dark mode, YouTube app-mode polish and translation continuation for a (new) document. */
+    private void injectPageExtras(final WebView view, String url) {
+        if (view == null || url == null) {
+            return;
+        }
+        if ("accounts.google.com".equals(UrlClassifier.extractHost(url))) {
+            view.evaluateJavascript(VeloGoogleSyncManager.buildUaDataShim(
+                    view.getSettings().getUserAgentString()), null);
+        }
+        applyWebDarkCss(view, url);
+        final BrowserTab tab = tabForWebView(view);
+        if (tab == null) {
+            return;
+        }
+        if (isYoutubeAppHost(url)) {
+            view.evaluateJavascript(YOUTUBE_APP_JS, new ValueCallback<String>() {
+                @Override
+                public void onReceiveValue(String value) {
+                    boolean dark = value != null && value.contains("d");
+                    if (dark != tab.ytDark) {
+                        tab.ytDark = dark;
+                        if (tab == activeTab() && ytModeApplied) {
+                            updateSystemBars();
+                        }
+                    }
+                }
+            });
+        }
+        if (tab.translateTarget != null && tab.translator != null) {
+            view.evaluateJavascript("!!window.__veloTr", new ValueCallback<String>() {
+                @Override
+                public void onReceiveValue(String has) {
+                    if (!"true".equals(has) && tab.translateTarget != null && tab.translator != null) {
+                        tab.translator.start(tab.translateTarget);
+                    }
+                }
+            });
+        }
+    }
+
+    /**
+     * YouTube app mode: hide "open app" promos, kill the blue tap flash and report the page theme
+     * (YouTube marks dark theme with an html[dark] attribute) so the system bars can match it.
+     */
+    static final String YOUTUBE_APP_JS = "(function(){try{if(!document.getElementById('__velo_yt')){"
+            + "var s=document.createElement('style');s.id='__velo_yt';"
+            + "s.textContent='ytm-mealbar-promo-renderer,ytm-statement-banner-renderer,ytm-promoted-sparkles-web-renderer,"
+            + "ytm-companion-slot,ytm-promoted-video-renderer,ad-slot-renderer,ytm-paid-content-overlay-renderer,"
+            + ".mealbar-promo-renderer,ytm-upsell-dialog-renderer{display:none!important}"
+            + "html,body{-webkit-tap-highlight-color:transparent!important;overscroll-behavior-y:none}';"
+            + "(document.head||document.documentElement).appendChild(s);}"
+            + "function lum(c){var m=c&&c.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?/);"
+            + "if(!m||(m[4]!==undefined&&parseFloat(m[4])<0.5))return -1;return (0.2126*m[1]+0.7152*m[2]+0.0722*m[3])/255;}"
+            + "var els=[document.querySelector('ytm-app'),document.body,document.documentElement],l=-1;"
+            + "for(var i=0;i<els.length&&l<0;i++){if(els[i])l=lum(getComputedStyle(els[i]).backgroundColor);}"
+            + "if(l<0)l=document.documentElement.hasAttribute('dark')?0:1;"
+            + "return l<0.4?'d':'l';}catch(e){return 'l';}})()";
+
+    /**
+     * Page colours: by default pages keep their own design and only follow the light/dark preference
+     * through prefers-color-scheme (exactly like a normal mobile browser). Auto-darkening is an opt-in
+     * ("Làm tối trang web") because it made text unreadable on some sites.
+     */
+    private void applyWebDarkSettings(WebView wv) {
+        if (wv == null) {
+            return;
+        }
+        boolean appDark = VeloTheme.isDark(this, isIncognitoMode());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                wv.getSettings().setAlgorithmicDarkeningAllowed(appDark && VeloConfig.isWebDarkForced(this));
+            } catch (RuntimeException e) {
+                VeloLog.w(TAG, "Algorithmic darkening unavailable", e);
+            }
+        }
+    }
+
+    /** Native darkening only works on Android 13+ while the app is dark; otherwise use a CSS filter. */
+    private boolean needsCssDarkFallback() {
+        if (!VeloConfig.isWebDarkForced(this)) {
+            return false;
+        }
+        boolean appDark = VeloTheme.isDark(this, isIncognitoMode());
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !appDark;
+    }
+
+    static String buildWebDarkCssJs(boolean on) {
+        if (!on) {
+            return "(function(){var e=document.getElementById('__velo_dark');if(e)e.remove();})()";
+        }
+        return "(function(){try{if(document.getElementById('__velo_dark'))return;"
+                + "function lum(c){var m=c&&c.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?/);"
+                + "if(!m||(m[4]!==undefined&&parseFloat(m[4])<0.1))return -1;return (0.2126*m[1]+0.7152*m[2]+0.0722*m[3])/255;}"
+                + "var b=document.body,l=lum(getComputedStyle(document.documentElement).backgroundColor);"
+                + "if(l<0&&b)l=lum(getComputedStyle(b).backgroundColor);if(l>=0&&l<0.4)return;"
+                + "var s=document.createElement('style');s.id='__velo_dark';"
+                + "s.textContent='html{filter:invert(0.92) hue-rotate(180deg)!important;background:#fff!important}"
+                + "img,video,picture,canvas,iframe,embed,object,[style*=\"background-image\"]"
+                + "{filter:invert(1) hue-rotate(180deg)!important}';"
+                + "(document.head||document.documentElement).appendChild(s);}catch(e){}})()";
+    }
+
+    private void applyWebDarkCss(WebView view, String url) {
+        if (view == null || url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
+            return;
+        }
+        if (isYoutubeAppHost(url)) {
+            // YouTube has its own dark theme; inverting it would break the player.
+            view.evaluateJavascript(buildWebDarkCssJs(false), null);
+            return;
+        }
+        view.evaluateJavascript(buildWebDarkCssJs(needsCssDarkFallback()), null);
+    }
+
+    // ---- Translation -------------------------------------------------------------------------
+
+    private void buildTranslateBar() {
+        translateBar = new LinearLayout(this);
+        translateBar.setTag("velo_translate_bar");
+        translateBar.setOrientation(LinearLayout.HORIZONTAL);
+        translateBar.setGravity(Gravity.CENTER_VERTICAL);
+        translateBar.setMinimumHeight(dp(44));
+        translateBar.setPadding(dp(14), dp(4), dp(6), dp(4));
+        translateBar.setVisibility(View.GONE);
+
+        ImageView ic = new ImageView(this);
+        ic.setTag("tr_icon");
+        translateBar.addView(ic, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
+        translateBarText = VeloTheme.text(this, "", 13.5f, VeloTheme.textPrimary(this, false), true);
+        translateBarText.setSingleLine(true);
+        translateBarText.setEllipsize(TextUtils.TruncateAt.END);
+        translateBarText.setPadding(dp(10), 0, dp(6), 0);
+        translateBar.addView(translateBarText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView langBtn = VeloTheme.text(this, "Ngôn ngữ", 13f, VeloTheme.accent(this, false), true);
+        langBtn.setTag("tr_lang");
+        langBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
+        langBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickTranslateLanguage();
+            }
+        });
+        translateBar.addView(langBtn);
+
+        TextView origBtn = VeloTheme.text(this, "Bản gốc", 13f, VeloTheme.accent(this, false), true);
+        origBtn.setTag("tr_orig");
+        origBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
+        origBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                BrowserTab cur = activeTab();
+                if (cur != null) {
+                    stopTranslation(cur);
+                }
+            }
+        });
+        translateBar.addView(origBtn);
+    }
+
+    private void styleTranslateBar() {
+        if (translateBar == null) {
+            return;
+        }
+        boolean inc = isIncognitoMode();
+        boolean dark = VeloTheme.isDark(this, inc);
+        translateBar.setBackgroundColor(VeloTheme.accentSoft(this, inc));
+        translateBarText.setTextColor(VeloTheme.textPrimary(this, inc));
+        ImageView ic = (ImageView) translateBar.findViewWithTag("tr_icon");
+        ic.setImageDrawable(VeloIcons.stroke(this, VeloIcons.TRANSLATE, 20, VeloTheme.accent(this, inc)));
+        TextView lang = (TextView) translateBar.findViewWithTag("tr_lang");
+        TextView orig = (TextView) translateBar.findViewWithTag("tr_orig");
+        lang.setTextColor(VeloTheme.accent(this, inc));
+        orig.setTextColor(VeloTheme.accent(this, inc));
+        lang.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 14f, dark));
+        orig.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 14f, dark));
+    }
+
+    private void updateTranslateBar() {
+        if (translateBar == null) {
+            return;
+        }
+        BrowserTab cur = activeTab();
+        boolean show = cur != null && !cur.isNtp() && cur.translateTarget != null && activeCustomVideoView == null;
+        translateBar.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            String to = VeloTranslator.labelFor(cur.translateTarget);
+            String from = cur.translateSource != null ? VeloTranslator.labelFor(cur.translateSource) : null;
+            translateBarText.setText(from != null ? ("Đã dịch sang " + to) : ("Đang dịch sang " + to));
+        }
+    }
+
+    private void startTranslation(BrowserTab tab, String lang) {
+        if (tab == null || tab.isNtp() || tab.webView == null || tab.translator == null) {
+            return;
+        }
+        tab.translateTarget = lang;
+        tab.translateSource = null;
+        tab.translator.start(lang);
+        updateTranslateBar();
+    }
+
+    private void stopTranslation(BrowserTab tab) {
+        if (tab == null) {
+            return;
+        }
+        tab.translateTarget = null;
+        tab.translateSource = null;
+        if (tab.translator != null) {
+            tab.translator.restore();
+        }
+        updateTranslateBar();
+    }
+
+    private void pickTranslateLanguage() {
+        final BrowserTab cur = activeTab();
+        String current = cur != null && cur.translateTarget != null ? cur.translateTarget : VeloConfig.getTranslateTarget(this);
+        int checked = 0;
+        for (int i = 0; i < VeloTranslator.TARGET_CODES.length; i++) {
+            if (VeloTranslator.TARGET_CODES[i].equals(current)) {
+                checked = i;
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Dịch trang sang")
+                .setSingleChoiceItems(VeloTranslator.TARGET_LABELS, checked, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        d.dismiss();
+                        String code = VeloTranslator.TARGET_CODES[which];
+                        VeloConfig.setTranslateTarget(VeloBrowserActivity.this, code);
+                        if (cur != null) {
+                            startTranslation(cur, code);
+                        }
+                    }
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
     }
 
     private void injectCosmeticCss(WebView view, String url) {
@@ -2409,6 +2895,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     private void refreshToolbarForActiveTab() {
         boolean inc = isIncognitoMode();
         BrowserTab cur = activeTab();
+        if (appliedToolbarBottomState != -1 && activeCustomVideoView == null && !isInPipCompat()
+                && computeYoutubeMode() != ytModeApplied) {
+            applyToolbarPlacement();
+            updateSystemBars();
+        }
+        updateTranslateBar();
         VeloVideoBridge.syncBrowserPipState(this, cur != null ? cur.webView : null, activeCustomVideoView);
         tabCounterBox.setText(tabs.size() > 99 ? "99+" : String.valueOf(Math.max(1, tabs.size())));
 
@@ -2429,9 +2921,14 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             siteInfoBtn.setImageDrawable(VeloIcons.stroke(this,
                     inc ? VeloIcons.INCOGNITO : VeloIcons.SEARCH, 17, VeloTheme.textSecondary(this, inc)));
             videoChipBtn.setVisibility(View.GONE);
+            pillReloadBtn.setVisibility(View.GONE);
             loadProgressBar.setVisibility(View.GONE);
             return;
         }
+        pillReloadBtn.setVisibility(View.VISIBLE);
+        pillReloadBtn.setImageDrawable(VeloIcons.stroke(this, cur.loading ? VeloIcons.CLOSE : VeloIcons.REFRESH,
+                18, VeloTheme.textSecondary(this, inc)));
+        pillReloadBtn.setContentDescription(cur.loading ? "Dừng tải" : "Tải lại");
 
         String host = UrlClassifier.formatDisplayHost(cur.url);
         omniboxText.setText(host.isEmpty() ? cur.url : host);
@@ -2552,8 +3049,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (oldNight != lastUiNightMode && activeCustomVideoView == null && !isInPipCompat()) {
             applyThemeColorsToBars();
             for (BrowserTab t : tabs) {
-                if (t.webView != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    t.webView.getSettings().setAlgorithmicDarkeningAllowed(VeloTheme.isDark(this, isIncognitoMode()));
+                if (t.webView != null) {
+                    applyWebDarkSettings(t.webView);
+                    if (!t.isNtp()) {
+                        applyWebDarkCss(t.webView, t.url);
+                    }
                 }
             }
         }
@@ -2981,6 +3481,15 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     protected void onResume() {
         activityResumed = true;
         super.onResume();
+        if (!isIncognitoMode() && VeloConfig.getThemeMode(this) != createdThemeMode
+                && activeCustomVideoView == null && !isInPipCompat()) {
+            // Theme changed in Settings: rebuild so pages get the new light/dark preference too.
+            persistNormalTabs();
+            createdThemeMode = VeloConfig.getThemeMode(this);
+            setIntent(new Intent(this, VeloBrowserActivity.class)); // don't reopen the launch URL as a new tab
+            recreate();
+            return;
+        }
         if (!isInPipCompat()) {
             endPipPresentation();
         } else {
@@ -3014,8 +3523,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         toolbarBottomDivider.setVisibility(View.VISIBLE);
         applyToolbarPlacement();
         boolean bottom = VeloConfig.isBottomToolbar(this);
-        if (bottomNavToolbar != null) bottomNavToolbar.setVisibility(bottom ? View.VISIBLE : View.GONE);
-        if (bottomToolbarTopDivider != null) bottomToolbarTopDivider.setVisibility(bottom ? View.VISIBLE : View.GONE);
+        boolean showBottom = bottom || ytModeApplied;
+        if (bottomNavToolbar != null) bottomNavToolbar.setVisibility(showBottom ? View.VISIBLE : View.GONE);
+        if (bottomToolbarTopDivider != null) bottomToolbarTopDivider.setVisibility(showBottom ? View.VISIBLE : View.GONE);
         applyThemeColorsToBars();
         rootStack.requestApplyInsets();
         rootStack.post(new Runnable() {

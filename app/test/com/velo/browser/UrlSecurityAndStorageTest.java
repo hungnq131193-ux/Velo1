@@ -26,7 +26,8 @@ public class UrlSecurityAndStorageTest {
         // 1b. Clean mobile User-Agent (no "; wv" or "Version/4.0" WebView block triggers)
         String rawWvUa = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UQ1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.135 Mobile Safari/537.36";
         String cleanUa = UrlClassifier.buildCleanMobileUserAgent(rawWvUa);
-        assert !cleanUa.contains("; wv") && !cleanUa.contains("Version/4.0") && cleanUa.contains("Chrome/131.0.6778.135 Mobile Safari/537.36")
+        assert !cleanUa.contains("; wv") && !cleanUa.contains("Version/4.0") && !cleanUa.contains("Build/")
+                && cleanUa.equals("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
                 : "Clean UA must strip WebView markers while preserving the engine version: " + cleanUa;
 
         // 1c. Safe intent:// browser_fallback_url extraction (blocks javascript:/file: injection)
